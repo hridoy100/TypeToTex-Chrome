@@ -39,34 +39,31 @@ function load(): Promise<any> {
   // BusyTeX logs every step to the console; keep the worker quiet.
   pipeline.print = () => {};
   // The engine reads its environment once, as it starts. BusyTeX copies this
-  // object into it a moment later (in preRun), so add to it right away.
-  Object.assign(pipeline.env, {
+  // object into it a moment later (in preRun), so change it right away.
+  const env = pipeline.env;
+  Object.assign(env, {
     // Stop TeX from wrapping log lines at 79 characters, which would split messages.
     max_print_line: "10000",
     error_line: "254",
     half_error_line: "238",
-    // The current folder, then TeX Live's own (indexed, so fast) paths, which the
-    // empty entry stands for, then the extra packages.
-    TEXINPUTS: `.::${EXTRA_TREE}/tex//`,
-    // Fonts from the extras, after TeX Live's own (the leading empty entry).
-    TFMFONTS: `:${EXTRA_TREE}/fonts/tfm//`,
-    VFFONTS: `:${EXTRA_TREE}/fonts/vf//`,
-    T1FONTS: `:${EXTRA_TREE}/fonts/type1//`,
-    ENCFONTS: `:${EXTRA_TREE}/fonts/enc//`,
-    OPENTYPEFONTS: `:${EXTRA_TREE}/fonts/opentype//`,
-    TTFONTS: `:${EXTRA_TREE}/fonts/truetype//`,
-    BSTINPUTS: `.::${EXTRA_TREE}/bibtex/bst//`,
+    // TeX Live, then BusyTeX's package sets, then our extras. The braces make
+    // texmf.cnf's "!!$TEXMFDIST" mark every tree as index-only: TeX looks a file
+    // up in each tree's ls-R and never walks its folders. (BusyTeX's own
+    // "a:b" form marked only the first, and walking the 900 folders of the
+    // package sets for each lookup made a build several times slower.)
+    TEXMFDIST: `{${TREES.join(",")}}`,
     // pdfTeX and xdvipdfmx both read pdftex.map: find the joined one first.
     TEXFONTMAPS: `${MAP_DIR}:`,
-    // Look the extras up in their file index (ls-R) instead of scanning folders.
-    TEXMFDBS: `:${EXTRA_TREE}`,
   });
+  // BusyTeX logs every file TeX opens to /tmp, which only grows; we don't read it.
+  delete env.TEXMFLOG;
   const extras = fetch(BASE + "texmf-extra.pack").then((r) => (r.ok ? r.arrayBuffer() : null));
   modulePromise = Promise.all([pipeline.Module, extras]).then(([Module, pack]: [any, ArrayBuffer | null]) => {
     if (pack) {
       unpack(Module, pack, EXTRA_TREE);
       joinFontMaps(Module);
     }
+    for (const tree of TREES) indexTree(Module, tree);
     return Module;
   });
   return modulePromise;
@@ -74,6 +71,29 @@ function load(): Promise<any> {
 
 /** Where TeX packages missing from BusyTeX's sets (PGF/TikZ) are unpacked. */
 const EXTRA_TREE = "/texmf-extra";
+
+/** TeX trees, searched in this order: TeX Live, BusyTeX's package sets, our extras. */
+const TREES = ["/texlive/texmf-dist", "/texmf/texmf-dist", EXTRA_TREE];
+
+/** Write a tree's file index (ls-R), as mktexlsr would, if it has none. Takes a few ms. */
+function indexTree(Module: any, root: string) {
+  const { FS } = Module;
+  if (!FS.analyzePath(root).exists || FS.analyzePath(`${root}/ls-R`).exists) return;
+  const lines = ["% ls-R -- filename database for kpathsea; do not change this line."];
+  const walk = (rel: string) => {
+    const abs = rel ? `${root}/${rel}` : root;
+    const subs: string[] = [];
+    lines.push("", `./${rel}:`);
+    for (const name of FS.readdir(abs) as string[]) {
+      if (name === "." || name === "..") continue;
+      lines.push(name);
+      if (FS.isDir(FS.stat(`${abs}/${name}`).mode)) subs.push(rel ? `${rel}/${name}` : name);
+    }
+    subs.forEach(walk);
+  };
+  walk("");
+  FS.writeFile(`${root}/ls-R`, lines.join("\n") + "\n");
+}
 
 /** Where the joined font map goes, searched before TeX Live's own. */
 // Outside EXTRA_TREE: TeX looks only at the file index (ls-R) there, and this is written later.
@@ -167,12 +187,14 @@ function compile(Module: any, job: CompileJob): CompileResult {
   const memHeader = Uint8Array.from(Module.HEAPU8.slice(0, 2 ** 26));
   let console_ = "";
   const run = (args: string[]) => {
+    const t = performance.now();
     // callMain changes the array it's given, so pass a copy.
     const r = Module.callMainWithRedirects([...args], false);
+    const ms = Math.round(performance.now() - t);
     // BusyTeX's trick for running main() again: restore the start of memory.
     Module.HEAPU8.fill(0);
     Module.HEAPU8.set(memHeader);
-    console_ += `$ ${args.join(" ")}\n${r.stdout}${r.stderr}\n`;
+    console_ += `$ ${args.join(" ")}  (${ms} ms)\n${r.stdout}${r.stderr}\n`;
     return r.exit_code as number;
   };
   const read = (p: string) => (FS.analyzePath(p).exists ? FS.readFile(p, { encoding: "utf8" }) : "");

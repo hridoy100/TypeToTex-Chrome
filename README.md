@@ -39,6 +39,36 @@ This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/Type
 | ![The editor and PDF in dark mode](docs/screenshots/dark.jpg) | ![The start screen with Open a project folder and New from template](docs/screenshots/welcome.jpg) |
 | **Dark mode** for the editor and the PDF. | **Start** by opening a folder on your computer or from a template. |
 
+## Speed
+
+Measured on a 19-page `acmart` survey with TikZ figures and a bibliography (pdfLaTeX, Chrome on an Apple M2 Mac). Version 1.0.2 made TeX look files up in each tree's file index instead of walking its folders: compiling a bare `acmart` document took about 2.5 million file-system lookups, and a whole pass of the survey now takes about 14,000.
+
+| | 1.0.1 | 1.0.2 | Faster by |
+|---|---:|---:|---:|
+| Full build (3 passes and BibTeX) | 42.7 s | 5.7 s | 7.5× |
+| One pass (Fast mode) | 14.2 s | 1.9 s | 7.5× |
+| Loading the preamble only | 10.9 s | 0.75 s | 15× |
+| `\documentclass{acmart}` alone | 7.5 s | 0.45 s | 17× |
+| `\usepackage{tikz}` alone | 3.6 s | 0.2 s | 17× |
+
+The PDF comes out the same size, to the byte, before and after. XeLaTeX is two to three times slower than pdfLaTeX. The first build after opening the tab also loads the engine, which takes about 1.5 s.
+
+## Compared with other LaTeX extensions for Chrome
+
+| | TypeToTeX for Chrome | [LaTeX Editor](https://chromewebstore.google.com/detail/latex-editor/jjbmkdcafifjgaakgpbnhgpjngegpmap) | [GLaTeX](https://senior.ceng.metu.edu.tr/2020/glatex/) |
+|---|---|---|---|
+| What it is | A LaTeX editor in a Chrome tab | A LaTeX editor in a Chrome tab | A Google Docs add-on with a companion Chrome extension |
+| Engine | TeX Live 2023 (pdfLaTeX, XeLaTeX), WebAssembly | LaTeX.js, which handles basic LaTeX commands only | Not named |
+| Output | PDF | HTML preview; PDF through the browser's print dialog | PDF in a sidebar |
+| Where it compiles | In the tab, nothing uploaded | Not stated | On a server, or on your computer through a Python helper you install |
+| Works offline | Yes | Not stated | With the local helper |
+| Multiple files | Any folder on your computer | Opens a `.tex` file | Files in one Google Drive folder |
+| BibTeX, TikZ, `acmart`, beamer | Yes | Not stated (basic commands only) | Not stated |
+| Jump between source and PDF | Yes (SyncTeX) | Not stated | Yes ("TeX-PDF matching") |
+| Published compile times | Yes (above) | None | None |
+
+The other two columns go only by what each extension's own page says; "not stated" means the page doesn't say. Neither publishes compile times, so this compares features, not speed. Web apps that run TeX in WebAssembly (SwiftLaTeX-based editors, for example) aren't Chrome extensions and aren't listed.
+
 ## Install
 
 1. Download [TypeToTeX-Chrome.zip](https://github.com/hridoy100/TypeToTex-Chrome/releases/latest/download/TypeToTeX-Chrome.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Chrome/releases).
@@ -67,7 +97,7 @@ The engine is [BusyTeX](https://github.com/busytex/busytex), TeX Live 2023 built
 - **Bibliographies use BibTeX** (bibtex8). For biblatex, use `backend=bibtex`; biber isn't included.
 - **Bundled packages** are TeX Live's basic set plus the common LaTeX, font and science collections (amsmath, graphicx, hyperref, geometry, beamer, TikZ, natbib, siunitx, acmart and more). A missing package stops the build with "File not found"; copying its `.sty` file into the project folder fixes that.
 - `\usepackage[T1]{fontenc}` needs `\usepackage{lmodern}` too, because the EC fonts aren't bundled. The templates already include it.
-- **Heavy classes are slow:** one pass of `acmart` takes about 10 s (pdfLaTeX) or 16 s (XeLaTeX), so a Full build with a bibliography takes 30 s or more. While writing, Fast mode (one pass) is quicker.
+- **Speed:** a 19-page `acmart` paper with TikZ figures takes about 2 s per pdfLaTeX pass, so a Full build with a bibliography (three passes) takes about 6 s. XeLaTeX is two to three times slower. While writing, Fast mode (one pass) is quickest.
 - **GitHub sync** from the desktop app isn't in the extension yet.
 
 ## Licence
