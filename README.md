@@ -1,3 +1,15 @@
+<p align="center">
+  <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases/latest/download/TypeToTeX-Chrome.zip"><img src="docs/download/chrome.svg" alt="Download TypeToTeX for Chrome (extension)" width="420"></a>
+</p>
+
+<p align="center"><sub>Free for non-commercial use · No account · Works offline · <a href="#install">Install steps</a> · <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases/latest">Release notes</a></sub></p>
+
+<p align="center">
+  <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases/latest"><img src="https://img.shields.io/github/v/release/hridoy100/TypeToTex-Chrome?style=for-the-badge&color=6D28D9&label=Release" alt="Latest release"></a>
+  <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases"><img src="https://img.shields.io/github/downloads/hridoy100/TypeToTex-Chrome/total?style=for-the-badge&color=047857&label=Downloads" alt="Total downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-0369A1?style=for-the-badge" alt="PolyForm Noncommercial license"></a>
+</p>
+
 # TypeToTeX for Chrome
 
 **Write LaTeX in a Chrome tab and see the PDF beside it.** TeX runs inside the browser (TeX Live compiled to WebAssembly), so there is nothing else to install, nothing is uploaded, and it works offline.
@@ -29,7 +41,7 @@ This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/Type
 
 ## Install
 
-1. Download `TypeToTeX-Chrome.zip` from the releases page and unzip it, or build it yourself (below).
+1. Download [TypeToTeX-Chrome.zip](https://github.com/hridoy100/TypeToTex-Chrome/releases/latest/download/TypeToTeX-Chrome.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Chrome/releases).
 2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**.
 3. Pick the unzipped folder (the one with `manifest.json`).
 4. Click the TypeToTeX button in the toolbar.

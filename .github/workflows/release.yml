@@ -1,0 +1,68 @@
+name: Release
+
+# Builds the extension and publishes it as TypeToTeX-Chrome.zip.
+#
+# On a push to main (or a v* tag, or a manual run): if there is no published
+# release yet for the version in package.json, builds and publishes one as
+# v<version>. The file name stays the same across versions, so the README
+# download link (releases/latest/download/TypeToTeX-Chrome.zip) always works.
+# To ship a new version, bump "version" in package.json, run `npm run buttons`,
+# and merge.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Only publish once per version: skip if that release is already out.
+          published=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft | not' 2>/dev/null || echo false)
+          if [ "$published" = "true" ]; then release=false; else release=true; fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $version, tag $tag, publish release: $release"
+      - if: steps.v.outputs.release == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The TeX engine and packages (~170 MB), checked against scripts/busytex.sha256.
+      - if: steps.v.outputs.release == 'true'
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: busytex-${{ hashFiles('scripts/busytex.sha256', 'scripts/busytex-files.mjs', 'scripts/fetch-busytex.mjs') }}
+      - if: steps.v.outputs.release == 'true'
+        name: Build the extension
+        run: npm ci && npm test && npm run assets && npm run build
+      - if: steps.v.outputs.release == 'true'
+        name: Publish
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test -f TypeToTeX-Chrome.zip
+          # Replace a leftover draft for this tag, if any.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          gh release create "$TAG" TypeToTeX-Chrome.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "TypeToTeX for Chrome $TAG" \
+            --notes "Download TypeToTeX-Chrome.zip below and unzip it. In chrome://extensions turn on Developer mode, choose Load unpacked, and pick the unzipped folder. Works in Chrome, Edge and Brave 122 or later; see the README for details."
