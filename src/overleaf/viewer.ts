@@ -30,7 +30,28 @@ window.addEventListener("message", (e) => {
   if (msg?.source !== "typetotex-overleaf") return;
   if (msg.type === "zip") void build(msg.projectId, msg.name, msg.data);
   if (msg.type === "zip-error") fail(msg.message);
+  if (msg.type === "release") release();
 });
+
+/** The panel was closed: let go of the project and the PDF. */
+function release() {
+  generation++;
+  project = null;
+  carried.clear();
+  void docTask?.destroy();
+  docTask = null;
+  doc = null;
+  drawn = new Set();
+  pageObserver?.disconnect();
+  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  pdfUrl = null;
+  downloadButton.disabled = true;
+  problemsEl.replaceChildren();
+  pagesEl.replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "Downloading the project from Overleaf…" }));
+  mainSelect.replaceChildren();
+  status("Waiting for the project…");
+  recompileButton.disabled = false;
+}
 
 // ---- The panel ---------------------------------------------------------------
 
@@ -110,11 +131,15 @@ let project: { id: string; name: string; files: JobFile[]; dirs: string[]; texts
 /** .aux/.bbl files from the last build of each main file, so references survive. */
 const carried = new Map<string, JobFile[]>();
 let pdfUrl: string | null = null;
+/** Bumped when the panel lets go of the project, so a build still running is dropped. */
+let generation = 0;
 
 async function build(id: string, name: string, data: ArrayBuffer) {
+  const mine = generation;
   try {
     status("Unpacking…");
     const entries = await unzip(data);
+    if (mine !== generation) return;
     const decoder = new TextDecoder();
     const texts = new Map<string, string>();
     const dirs = new Set<string>();
@@ -147,6 +172,7 @@ async function compile() {
   tell({ type: "status", state: "compiling" });
   status(`Compiling ${main} with ${engine === "xelatex" ? "XeLaTeX" : "pdfLaTeX"}…`);
   const started = performance.now();
+  const mine = generation;
 
   // The worker takes the file bytes, so send copies and keep the originals for the next build.
   const files = project.files.map((f) => ({ path: f.path, contents: (f.contents as Uint8Array).slice() }));
@@ -160,6 +186,7 @@ async function compile() {
   } catch (e) {
     return fail(`The TeX engine stopped: ${String(e).split("\n")[0]}`);
   }
+  if (mine !== generation) return; // closed while it ran
   carried.set(main, result.carry);
 
   const known = new Set(project.files.map((f) => f.path));

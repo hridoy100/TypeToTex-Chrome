@@ -151,10 +151,16 @@
     if (msg.type === "status") button.style.opacity = msg.state === "compiling" ? "0.7" : "";
   });
 
+  /** How long the closed panel keeps the TeX engine loaded, for a quick reopen. */
+  const UNLOAD_AFTER_MS = 2 * 60 * 1000;
+  let unloadTimer = 0;
+
   function open() {
     alerted = false;
     styleButton();
+    clearTimeout(unloadTimer);
     if (!panel.isConnected) {
+      frameReady = false;
       document.body.append(panel);
       frame.src = chrome.runtime.getURL("overleaf.html");
     }
@@ -163,9 +169,22 @@
     void download();
   }
 
-  // Hidden, not removed: the TeX engine stays loaded for the next compile.
+  // Nothing is written to disk: the project and PDF only live in the panel's
+  // memory. Close frees them at once; the engine (about 1 GB of memory) stays
+  // loaded for a quick reopen, and is unloaded with the panel after a while.
   function close() {
     panel.style.display = "none";
+    queued = null;
+    if (frameReady) send({ type: "release" });
+    clearTimeout(unloadTimer);
+    unloadTimer = window.setTimeout(unload, UNLOAD_AFTER_MS);
+  }
+
+  function unload() {
+    if (panel.style.display !== "none") return;
+    frameReady = false;
+    frame.src = "about:blank";
+    panel.remove();
   }
 
   async function download() {
@@ -179,6 +198,8 @@
     } catch (e) {
       msg = [{ type: "zip-error", message: e instanceof Error ? e.message : String(e) }];
     }
+    // Closed while downloading: drop it rather than keep it around.
+    if (panel.style.display === "none" || !panel.isConnected) return;
     if (frameReady) send(...msg);
     else queued = msg;
   }
