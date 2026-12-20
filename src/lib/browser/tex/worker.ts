@@ -48,10 +48,25 @@ function load(): Promise<any> {
     // The current folder, then TeX Live's own (indexed, so fast) paths, which the
     // empty entry stands for, then the extra packages.
     TEXINPUTS: `.::${EXTRA_TREE}/tex//`,
+    // Fonts from the extras, after TeX Live's own (the leading empty entry).
+    TFMFONTS: `:${EXTRA_TREE}/fonts/tfm//`,
+    VFFONTS: `:${EXTRA_TREE}/fonts/vf//`,
+    T1FONTS: `:${EXTRA_TREE}/fonts/type1//`,
+    ENCFONTS: `:${EXTRA_TREE}/fonts/enc//`,
+    OPENTYPEFONTS: `:${EXTRA_TREE}/fonts/opentype//`,
+    TTFONTS: `:${EXTRA_TREE}/fonts/truetype//`,
+    BSTINPUTS: `.::${EXTRA_TREE}/bibtex/bst//`,
+    // pdfTeX and xdvipdfmx both read pdftex.map: find the joined one first.
+    TEXFONTMAPS: `${MAP_DIR}:`,
+    // Look the extras up in their file index (ls-R) instead of scanning folders.
+    TEXMFDBS: `:${EXTRA_TREE}`,
   });
   const extras = fetch(BASE + "texmf-extra.pack").then((r) => (r.ok ? r.arrayBuffer() : null));
   modulePromise = Promise.all([pipeline.Module, extras]).then(([Module, pack]: [any, ArrayBuffer | null]) => {
-    if (pack) unpack(Module, pack, EXTRA_TREE);
+    if (pack) {
+      unpack(Module, pack, EXTRA_TREE);
+      joinFontMaps(Module);
+    }
     return Module;
   });
   return modulePromise;
@@ -59,6 +74,21 @@ function load(): Promise<any> {
 
 /** Where TeX packages missing from BusyTeX's sets (PGF/TikZ) are unpacked. */
 const EXTRA_TREE = "/texmf-extra";
+
+/** Where the joined font map goes, searched before TeX Live's own. */
+// Outside EXTRA_TREE: TeX looks only at the file index (ls-R) there, and this is written later.
+const MAP_DIR = "/texmf-joined-map";
+const BASE_MAP = "/texlive/texmf-dist/texmf-var/fonts/map/pdftex/updmap/pdftex.map";
+const EXTRA_MAP = `${EXTRA_TREE}/fonts/map/typetotex/extra.map`;
+
+/** Add the extras' font maps to TeX Live's pdftex.map, as updmap would. */
+function joinFontMaps(Module: any) {
+  const { FS } = Module;
+  if (!FS.analyzePath(EXTRA_MAP).exists || !FS.analyzePath(BASE_MAP).exists) return;
+  const joined = FS.readFile(BASE_MAP, { encoding: "utf8" }) + "\n" + FS.readFile(EXTRA_MAP, { encoding: "utf8" });
+  FS.mkdirTree(MAP_DIR);
+  FS.writeFile(`${MAP_DIR}/pdftex.map`, joined);
+}
 
 /** Unpack scripts/fetch-busytex.mjs's pack: header length, JSON [path, size] list, then the bytes. */
 function unpack(Module: any, pack: ArrayBuffer, root: string) {

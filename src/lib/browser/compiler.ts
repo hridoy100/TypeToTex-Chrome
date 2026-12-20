@@ -156,7 +156,8 @@ export class Compiler {
     }
 
     carried.set(stem, result.carry);
-    await saveCarry(ws, stem, result.carry);
+    // Only speeds up the next visit, so a file Chrome won't write must not fail the build.
+    await saveCarry(ws, stem, result.carry).catch(() => {});
     const pdfPath = `${OUT_DIR}/${stem}.pdf`;
     await ws.write(`${OUT_DIR}/${stem}.log`, result.log);
     if (result.pdf) await ws.write(pdfPath, result.pdf);
@@ -184,8 +185,11 @@ export class Compiler {
   }
 }
 
-/** Where a job's .aux/.bbl files are kept between visits. */
-const carryDir = (stem: string) => `${OUT_DIR}/aux/${stem}`;
+/**
+ * Where a job's .aux/.bbl files are kept between visits. (Not ".typetotex/aux":
+ * Chrome refuses Windows device names such as AUX, CON or NUL in real folders.)
+ */
+export const carryDir = (stem: string) => `${OUT_DIR}/state/${stem}`;
 
 async function saveCarry(ws: Workspace, stem: string, files: JobFile[]) {
   const dir = carryDir(stem);
@@ -194,6 +198,10 @@ async function saveCarry(ws: Workspace, stem: string, files: JobFile[]) {
 }
 
 async function loadCarry(ws: Workspace, stem: string): Promise<JobFile[]> {
+  return readCarry(ws, stem).catch(() => []);
+}
+
+async function readCarry(ws: Workspace, stem: string): Promise<JobFile[]> {
   const dir = carryDir(stem);
   if ((await ws.exists(dir)) !== "dir") return [];
   const out: JobFile[] = [];

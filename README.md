@@ -23,7 +23,7 @@ This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/Type
 3. Pick the unzipped folder (the one with `manifest.json`).
 4. Click the TypeToTeX button in the toolbar.
 
-It works in Chrome, Edge and Brave version 122 or later. The extension is about 180 MB, most of it TeX Live.
+It works in Chrome, Edge and Brave version 122 or later. The extension is about 230 MB, most of it TeX Live.
 
 ## Build
 
@@ -37,13 +37,14 @@ npm run build    # writes dist-extension/ and TypeToTeX-Chrome.zip
 
 ## Limits
 
-The engine is [BusyTeX](https://github.com/busytex/busytex), TeX Live 2023 built for WebAssembly, plus PGF/TikZ 3.1.10.
+The engine is [BusyTeX](https://github.com/busytex/busytex), TeX Live 2023 built for WebAssembly, plus PGF/TikZ 3.1.10 and the ACM template (`acmart`) with its fonts.
 
 - **LuaLaTeX** isn't available yet: it crashes in this BusyTeX build. Documents that ask for it are built with XeLaTeX, with a note in Problems.
 - **No shell escape**, so packages that run other programs (`minted`, `--shell-escape` tricks) don't work.
 - **Bibliographies use BibTeX** (bibtex8). For biblatex, use `backend=bibtex`; biber isn't included.
-- **Bundled packages** are TeX Live's basic set plus the common LaTeX, font and science collections (amsmath, graphicx, hyperref, geometry, beamer, TikZ, natbib, siunitx and more). A missing package stops the build with "File not found"; copying its `.sty` file into the project folder fixes that.
+- **Bundled packages** are TeX Live's basic set plus the common LaTeX, font and science collections (amsmath, graphicx, hyperref, geometry, beamer, TikZ, natbib, siunitx, acmart and more). A missing package stops the build with "File not found"; copying its `.sty` file into the project folder fixes that.
 - `\usepackage[T1]{fontenc}` needs `\usepackage{lmodern}` too, because the EC fonts aren't bundled. The templates already include it.
+- **Heavy classes are slow:** one pass of `acmart` takes about 10 s (pdfLaTeX) or 16 s (XeLaTeX), so a Full build with a bibliography takes 30 s or more. While writing, Fast mode (one pass) is quicker.
 - **GitHub sync** from the desktop app isn't in the extension yet.
 
 ## Licence

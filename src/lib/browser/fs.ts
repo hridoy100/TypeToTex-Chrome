@@ -15,6 +15,16 @@ function parts(rel: string): string[] {
   return out;
 }
 
+/** Chrome's own wording ("Name is not allowed") doesn't say which name; add it. */
+async function named<T>(rel: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof TypeError && /not allowed/i.test(e.message)) throw `Chrome won't use "${rel}" as a file or folder name`;
+    throw e;
+  }
+}
+
 const isNotFound = (e: unknown) => e instanceof DOMException && (e.name === "NotFoundError" || e.name === "TypeMismatchError");
 
 export class Workspace {
@@ -22,23 +32,27 @@ export class Workspace {
 
   /** The folder at `rel`, made if `create` is set. */
   async dir(rel: string, create = false): Promise<FileSystemDirectoryHandle> {
-    let d = this.root;
-    for (const p of parts(rel)) d = await d.getDirectoryHandle(p, { create });
-    return d;
+    return named(rel, async () => {
+      let d = this.root;
+      for (const p of parts(rel)) d = await d.getDirectoryHandle(p, { create });
+      return d;
+    });
   }
 
   private async split(rel: string, create = false): Promise<[FileSystemDirectoryHandle, string]> {
     const ps = parts(rel);
     const name = ps.pop();
     if (!name) throw "That's the project folder itself";
-    let d = this.root;
-    for (const p of ps) d = await d.getDirectoryHandle(p, { create });
-    return [d, name];
+    return named(rel, async () => {
+      let d = this.root;
+      for (const p of ps) d = await d.getDirectoryHandle(p, { create });
+      return [d, name] as [FileSystemDirectoryHandle, string];
+    });
   }
 
   async fileHandle(rel: string, create = false): Promise<FileSystemFileHandle> {
     const [d, name] = await this.split(rel, create);
-    return d.getFileHandle(name, { create });
+    return named(rel, () => d.getFileHandle(name, { create }));
   }
 
   async file(rel: string): Promise<File> {
