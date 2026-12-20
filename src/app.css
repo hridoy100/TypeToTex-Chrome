@@ -1,0 +1,104 @@
+/* TypeToTeX design tokens: "paper and ink". One accent colour, quiet surfaces. */
+:root {
+  --paper: #f7f5ef;
+  --paper-raised: #fffdf8;
+  --paper-sunk: #efece3;
+  --ink: #1d1b24;
+  --ink-soft: #5b5866;
+  --ink-faint: #9a96a3;
+  --rule: #e2ded3;
+  --accent: #4f46e5;
+  --accent-soft: #e8e6fb;
+  --danger: #c2410c;
+  --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  --radius: 8px;
+  --bar-h: 44px;
+  color-scheme: light;
+}
+
+:root[data-theme="white"] {
+  --paper: #ffffff;
+  --paper-raised: #ffffff;
+  --paper-sunk: #f3f4f6;
+  --ink: #111827;
+  --ink-soft: #4b5563;
+  --ink-faint: #9ca3af;
+  --rule: #e5e7eb;
+  --accent: #4f46e5;
+  --accent-soft: #eef2ff;
+  --danger: #c2410c;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --paper: #15141b;
+  --paper-raised: #1c1b24;
+  --paper-sunk: #111017;
+  --ink: #ebe8f2;
+  --ink-soft: #a9a5b6;
+  --ink-faint: #6d6979;
+  --rule: #2b2935;
+  --accent: #8b85ff;
+  --accent-soft: #2a2747;
+  --danger: #fb923c;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; margin: 0; }
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 13px/1.45 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+}
+.btn:hover { background: var(--paper-sunk); color: var(--ink); }
+.btn.primary { background: var(--accent); color: white; }
+.btn.primary:hover { filter: brightness(1.08); }
+
+input.field {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 4px 8px;
+  width: 100%;
+}
+input.field:focus { outline: none; border-color: var(--accent); }
+
+kbd {
+  white-space: nowrap;
+  font: 11px var(--font-mono);
+  color: var(--ink-faint);
+  border: 1px solid var(--rule);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 4px;
+}

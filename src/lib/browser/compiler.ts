@@ -1,0 +1,209 @@
+// Builds a project with the TeX worker and writes the results to the
+// project's hidden .typetotex folder, as the desktop app does.
+import type { BuildOutcome, Diagnostic, Engine } from "../api";
+import { hints, localize, parseLog } from "./diagnostics";
+import type { Workspace } from "./fs";
+import type { CompileJob, CompileResult, JobFile, WorkerReply } from "./tex/protocol";
+
+export const OUT_DIR = ".typetotex";
+type Mode = BuildOutcome["mode"];
+
+/** Read a `% !TeX program = xelatex` comment from the top of the document. */
+export function engineFromMagicComment(source: string): Engine | null {
+  for (const line of source.split(/\r?\n/).slice(0, 30)) {
+    const l = line.trim().toLowerCase();
+    if (!l.startsWith("%")) {
+      if (!l) continue;
+      break;
+    }
+    const rest = l.replace(/^%+/, "").trim();
+    if (!rest.startsWith("!tex")) continue;
+    const m = /^(?:ts-program|program)\s*=\s*(\S+)/.exec(rest.slice(4).trim());
+    if (m && (m[1] === "pdflatex" || m[1] === "xelatex" || m[1] === "lualatex")) return m[1];
+  }
+  return null;
+}
+
+/** A document that typesets `part` alone with the preamble of `mainSource`. */
+export function partDocument(mainSource: string, part: string): string | null {
+  const at = mainSource.indexOf("\\begin{document}");
+  if (at < 0) return null;
+  return `${mainSource.slice(0, at)}\\begin{document}\n\\input{${part.replace(/\.tex$/, "")}}\n\\end{document}\n`;
+}
+
+const stemOf = (file: string) => file.slice(file.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+
+/** Name of the generated wrapper for "current file only" builds. */
+const PART_ENTRY = ".typetotex-part.tex";
+
+export class Compiler {
+  private worker: Worker | null = null;
+  private ready: Promise<void> | null = null;
+  private pending = new Map<number, { resolve: (r: CompileResult) => void; reject: (e: unknown) => void }>();
+  private nextId = 1;
+  private cancelled = false;
+  /** .aux/.bbl files from the last build of each job, per project. */
+  private carry = new Map<string, Map<string, JobFile[]>>();
+  /** SyncTeX data from recent builds, by PDF path, so jumps don't reread the disk. */
+  readonly synctex = new Map<string, { root: string; bytes: Uint8Array; projectDir: string }>();
+
+  private start(): Promise<void> {
+    if (this.ready) return this.ready;
+    const worker = new Worker(new URL("./tex/worker.ts", import.meta.url), { name: "tex" });
+    this.worker = worker;
+    this.ready = new Promise<void>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<WorkerReply>) => {
+        const msg = e.data;
+        if (msg.type === "ready") return resolve();
+        const p = this.pending.get(msg.id);
+        if (msg.type === "error" && !p) return reject(msg.message);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        if (msg.type === "result") p.resolve(msg.result);
+        else p.reject(msg.message);
+      };
+      worker.onerror = (e) => reject(e.message || "The TeX engine couldn't start");
+    });
+    worker.postMessage({ type: "init" });
+    return this.ready;
+  }
+
+  /** Load the engine ahead of the first build. */
+  warmUp() {
+    this.start().catch(() => (this.ready = null));
+  }
+
+  cancel() {
+    if (!this.worker || !this.pending.size) return;
+    this.cancelled = true;
+    this.worker.terminate();
+    this.worker = null;
+    this.ready = null;
+    for (const [, p] of this.pending) p.reject("cancelled");
+    this.pending.clear();
+  }
+
+  private async run(job: CompileJob, transfer: Transferable[]): Promise<CompileResult> {
+    await this.start();
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.worker!.postMessage({ type: "compile", id, job }, transfer);
+    });
+  }
+
+  forget(root: string) {
+    this.carry.delete(root);
+  }
+
+  async build(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, requested: Mode, file: string | null): Promise<BuildOutcome> {
+    const started = performance.now();
+    this.cancelled = false;
+    const source = await ws.read(mainFile).catch(() => {
+      throw `${mainFile} wasn't found`;
+    });
+    const asked = chosen ?? engineFromMagicComment(source) ?? "pdflatex";
+    const notes: Diagnostic[] = [];
+    // LuaLaTeX crashes in this BusyTeX build; XeLaTeX handles the same fontspec/Unicode documents.
+    let engine: Engine = asked;
+    if (asked === "lualatex") {
+      engine = "xelatex";
+      notes.push({ severity: "warning", file: null, line: null, message: "LuaLaTeX isn't available in the browser yet, so this was built with XeLaTeX." });
+    }
+
+    const mainStem = stemOf(mainFile);
+    let mode: Mode = requested;
+    let stem = mainStem;
+    let entry = mainFile;
+    const extra: JobFile[] = [];
+    const carried = this.carry.get(root) ?? new Map<string, JobFile[]>();
+    this.carry.set(root, carried);
+    // Every build starts from the last one's .aux/.bbl files, as TeX would find
+    // them on disk: references survive an error, and Fast builds keep them.
+    const previous = async (s: string) => carried.get(s) ?? (await loadCarry(ws, s));
+    let carry: JobFile[] = await previous(stem);
+
+    if (mode === "part") {
+      const doc = file && file !== mainFile ? partDocument(source, file) : null;
+      if (doc) {
+        stem = `${mainStem}-part`;
+        entry = PART_ENTRY;
+        extra.push({ path: PART_ENTRY, contents: doc });
+        // Start from the full build's references, citations and page numbers.
+        carry = (await previous(mainStem)).map((f) => (f.path === `${mainStem}.aux` ? { ...f, path: `${stem}.aux` } : f));
+      } else mode = "fast";
+    }
+    if (mode === "draft") {
+      entry = `\\PassOptionsToPackage{draft}{graphicx}\\input{${mainFile}}`;
+    }
+
+    // Every project file goes into the engine's memory, as bytes.
+    const { files: handles, dirs } = await ws.files();
+    const files: JobFile[] = await Promise.all(
+      handles.map(async ({ path, handle }) => ({ path, contents: new Uint8Array(await (await handle.getFile()).arrayBuffer()) })),
+    );
+    files.push(...extra);
+    const transfer = files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
+
+    let result: CompileResult;
+    try {
+      result = await this.run({ engine, mode, stem, entry, files, dirs, carry: carry.map((f) => ({ ...f })) }, transfer);
+    } catch (e) {
+      if (this.cancelled || e === "cancelled") {
+        return { ok: false, engine, pdf: null, diagnostics: [], log: "", durationMs: Math.round(performance.now() - started), cancelled: true, mode, part: mode === "part" ? file : null };
+      }
+      throw typeof e === "string" ? `The TeX engine stopped: ${e.split("\n")[0]}` : e;
+    }
+
+    carried.set(stem, result.carry);
+    await saveCarry(ws, stem, result.carry);
+    const pdfPath = `${OUT_DIR}/${stem}.pdf`;
+    await ws.write(`${OUT_DIR}/${stem}.log`, result.log);
+    if (result.pdf) await ws.write(pdfPath, result.pdf);
+    if (result.synctex) {
+      await ws.write(`${OUT_DIR}/${stem}.synctex.gz`, result.synctex);
+      this.synctex.set(`${root}\n${pdfPath}`, { root, bytes: result.synctex, projectDir: result.projectDir });
+    }
+
+    const known = new Set(handles.map((h) => h.path));
+    const found = localize(parseLog(result.log), result.projectDir, known);
+    const diagnostics = [...hints(found), ...found, ...notes];
+    const hasErrors = diagnostics.some((d) => d.severity === "error");
+    const pdfExists = result.pdf !== null || (await ws.exists(pdfPath)) === "file";
+    return {
+      ok: !hasErrors && result.pdf !== null && result.exitCode === 0,
+      engine: asked === "lualatex" ? "xelatex" : engine,
+      pdf: pdfExists ? pdfPath : null,
+      diagnostics,
+      log: result.log,
+      durationMs: Math.round(performance.now() - started),
+      cancelled: false,
+      mode,
+      part: mode === "part" ? file : null,
+    };
+  }
+}
+
+/** Where a job's .aux/.bbl files are kept between visits. */
+const carryDir = (stem: string) => `${OUT_DIR}/aux/${stem}`;
+
+async function saveCarry(ws: Workspace, stem: string, files: JobFile[]) {
+  const dir = carryDir(stem);
+  if (await ws.exists(dir)) await ws.delete(dir);
+  for (const f of files) await ws.write(`${dir}/${f.path}`, f.contents);
+}
+
+async function loadCarry(ws: Workspace, stem: string): Promise<JobFile[]> {
+  const dir = carryDir(stem);
+  if ((await ws.exists(dir)) !== "dir") return [];
+  const out: JobFile[] = [];
+  const walk = async (handle: FileSystemDirectoryHandle, prefix: string) => {
+    for await (const [name, h] of handle.entries()) {
+      const path = prefix ? `${prefix}/${name}` : name;
+      if (h.kind === "directory") await walk(h, path);
+      else out.push({ path, contents: new Uint8Array(await (await h.getFile()).arrayBuffer()) });
+    }
+  };
+  await walk(await ws.dir(dir), "");
+  return out;
+}
