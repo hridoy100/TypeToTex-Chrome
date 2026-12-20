@@ -7,7 +7,7 @@ import { EXTRA_PACK, FILES } from "./busytex-files.mjs";
 
 const out = "dist-extension";
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-for (const f of ["background.js", "icon-32.png", "icon-128.png"]) cpSync(`extension/${f}`, `${out}/${f}`);
+for (const f of ["background.js", "overleaf.js", "icon-32.png", "icon-128.png"]) cpSync(`extension/${f}`, `${out}/${f}`);
 const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
 manifest.version = version;
 writeFileSync(`${out}/manifest.json`, JSON.stringify(manifest, null, 2) + "\n");

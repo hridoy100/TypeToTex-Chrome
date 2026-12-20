@@ -2,9 +2,12 @@
   "manifest_version": 3,
   "name": "TypeToTeX",
   "version": "0.0.0",
-  "description": "Write LaTeX in a Chrome tab and see the PDF. TeX runs in the browser: offline, nothing uploaded.",
+  "description": "Write LaTeX and see the PDF, or compile Overleaf projects that time out. TeX runs in your browser: offline, nothing uploaded.",
   "minimum_chrome_version": "122",
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -19,6 +22,29 @@
     "32": "icon-32.png",
     "128": "icon-128.png"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.overleaf.com/project/*",
+        "https://*.overleaf.com/project/*"
+      ],
+      "js": [
+        "overleaf.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "overleaf.html"
+      ],
+      "matches": [
+        "https://www.overleaf.com/*",
+        "https://*.overleaf.com/*"
+      ]
+    }
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }

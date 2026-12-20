@@ -34,6 +34,18 @@ https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
 - **Templates** for an article, a thesis and slides.
 - Files changed outside the editor show up by themselves; drag files or folders onto the file tree to copy them in.
 
+## On Overleaf: compile what times out
+
+Overleaf's free plan stops a compile after 10 seconds. With TypeToTeX installed, every Overleaf project gets a **TypeToTeX** button next to **Recompile**. It turns red when Overleaf times out. Click it, and TypeToTeX compiles the project in your browser, with no time limit, and shows the PDF on top of Overleaf's PDF pane. You keep editing in Overleaf, with your collaborators, as usual.
+
+- **Recompile** in the TypeToTeX panel fetches the latest version of the project and builds it again; **Close** brings Overleaf's own PDF back.
+- The project is fetched the way Overleaf's own *Download as source (.zip)* does, with your Overleaf sign-in, and compiled on your computer. Nothing is sent anywhere else.
+- TypeToTeX picks the main file (Overleaf's default `main.tex` first) and the engine (XeLaTeX when the document loads `fontspec`); change either in the panel, and it's remembered for the project.
+- **Download PDF** saves what TypeToTeX built.
+- It works with the same packages as the editor (see Limits): a project that needs biber, `minted` or a package that isn't bundled won't build here yet.
+
+TypeToTeX isn't made by or affiliated with Overleaf.
+
 ## Screenshots
 
 | | |

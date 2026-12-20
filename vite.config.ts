@@ -29,7 +29,14 @@ export default defineConfig({
   server: { port: 5310, strictPort: true },
   // Relative URLs, so the build works from the extension's root.
   base: "./",
-  build: { target: "es2022", outDir: "dist-extension", emptyOutDir: true, chunkSizeWarningLimit: 2000 },
+  build: {
+    target: "es2022",
+    outDir: "dist-extension",
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 2000,
+    // The editor, and the panel shown on top of Overleaf projects.
+    rollupOptions: { input: { main: "index.html", overleaf: "overleaf.html" } },
+  },
   worker: { format: "iife" },
   test: { environment: "node", include: ["src/**/*.test.ts"] },
 });
