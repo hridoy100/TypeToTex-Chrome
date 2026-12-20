@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "TypeToTeX",
+  "version": "0.0.0",
+  "description": "Write LaTeX in a Chrome tab and see the PDF. TeX runs in the browser: offline, nothing uploaded.",
+  "minimum_chrome_version": "122",
+  "permissions": ["storage", "unlimitedStorage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Open TypeToTeX",
+    "default_icon": {
+      "32": "icon-32.png",
+      "128": "icon-128.png"
+    }
+  },
+  "icons": {
+    "32": "icon-32.png",
+    "128": "icon-128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "typetotex-chrome",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeToTeX for Chrome: write and compile LaTeX in a browser tab, offline, with nothing uploaded.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "author": "Raihanul Alam Hridoy <raihanul.hridoy100@gmail.com>",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/extension.mjs",
+    "assets": "node scripts/fetch-busytex.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^22.20.8",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "pdfjs-dist": "^6.5.438"
+  }
+}

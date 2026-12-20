@@ -1,0 +1,37 @@
+BusyTeX
+=======
+
+The engine files in this folder come from the BusyTeX project, unmodified:
+https://github.com/busytex/busytex
+Release: build_wasm_4499aa69fd3cf77ad86a47287d9a5193cf5ad993_7936974349_1
+
+busytex_pipeline.js and the other scripts of the BusyTeX repository are under
+the MIT licence, as its README states ("MIT - applies only to the code and
+scripts in the repo, not to the published binaries").
+
+busytex.wasm, busytex.js and the texlive-*/ubuntu-texlive-* data packages are
+built from TeX Live and its dependencies, and each part keeps its own licence
+(mostly free software licences such as the LPPL, GPL and public-domain terms).
+TeX Live licensing: https://tug.org/texlive/copying.html
+TeX Live sources:   https://tug.org/texlive/svn/
+Build scripts used for these binaries: https://github.com/busytex/busytex
+
+TypeToTeX itself is under the PolyForm Noncommercial License 1.0.0 (see the
+project's LICENSE file); that licence does not apply to the files above.
+
+texmf-extra.pack
+================
+
+Holds the tex/ folder of PGF/TikZ 3.1.10, unmodified, from
+https://github.com/pgf-tikz/pgf/releases/tag/3.1.10 (pgf_3.1.10.tds.zip).
+PGF is distributed under the GNU GPL v2 and the LaTeX Project Public License
+1.3c (see doc/generic/pgf/licenses in that archive).
+
+The same file also holds these packages from TeX Live 2023, unmodified, from
+https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/
+(only their tex/, fonts/ and bibtex/ folders): acmart, comment, draftwatermark,
+environ, trimspaces, framed, hyperxmp, ifmtarg, ncctools, pbalance, preprint,
+totpages, xstring, zref, libertine, fontaxes, mweights, newtx, kastrup,
+inconsolata, upquote. Each keeps its own licence, mostly the LaTeX Project
+Public License; the Linux Libertine fonts are under the GPL and the SIL Open
+Font License, Inconsolata under the SIL Open Font License.
