@@ -18,6 +18,10 @@ This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/Type
 
 ![TypeToTeX: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor.jpg)
 
+## See it in action
+
+https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
+
 ## What it does
 
 - **Source and PDF side by side.** Compile with Ctrl+Enter or on every save.
