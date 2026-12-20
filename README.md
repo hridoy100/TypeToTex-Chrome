@@ -1,1 +1,2 @@
 # TypeToTex-Chrome
+# TypeToTex-Chrome
