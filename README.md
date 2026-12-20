@@ -4,6 +4,8 @@
 
 This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/TypeToTeX): the same editor, with the desktop app's backend rebuilt for the browser.
 
+![TypeToTeX: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor.jpg)
+
 ## What it does
 
 - **Source and PDF side by side.** Compile with Ctrl+Enter or on every save.
@@ -15,6 +17,15 @@ This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/Type
 - **Helpful editor.** Autocomplete for commands, environments, your `\newcommand` macros, `\ref` labels and `\cite` keys; outline; find and replace; command palette (Ctrl+K); 16 colour schemes.
 - **Templates** for an article, a thesis and slides.
 - Files changed outside the editor show up by themselves; drag files or folders onto the file tree to copy them in.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Autocomplete suggesting \ref labels from every file in the project](docs/screenshots/autocomplete.jpg) | ![A misspelled command listed under the editor with its file and line](docs/screenshots/errors.jpg) |
+| **Autocomplete** knows the labels, citations and macros in every file of the project. | **Errors** are listed in plain words with the file and line; click one to go there. |
+| ![The editor and PDF in dark mode](docs/screenshots/dark.jpg) | ![The start screen with Open a project folder and New from template](docs/screenshots/welcome.jpg) |
+| **Dark mode** for the editor and the PDF. | **Start** by opening a folder on your computer or from a template. |
 
 ## Install
 
