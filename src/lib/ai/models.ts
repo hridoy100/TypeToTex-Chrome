@@ -15,6 +15,8 @@ export interface ChatRequest {
   user: string;
   /** JSON Schema the reply must follow, for models that support it. */
   schema?: object;
+  /** Higher gives more varied answers; for a second try. */
+  temperature?: number;
   signal?: AbortSignal;
 }
 
@@ -131,7 +133,7 @@ function webllmModel(model: string): Model {
     async prepare(progress) {
       await load(progress);
     },
-    async chat({ system, user, schema, signal }) {
+    async chat({ system, user, schema, temperature = 0.2, signal }) {
       const e = await load(() => {});
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
       const stop = () => e.interruptGenerate();
@@ -139,7 +141,7 @@ function webllmModel(model: string): Model {
       try {
         const reply = await e.chat.completions.create({
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
-          temperature: 0.2,
+          temperature,
           max_tokens: 1024,
           response_format: schema ? { type: "json_object", schema: JSON.stringify(schema) } : undefined,
         });
@@ -210,7 +212,7 @@ function serverModel(url: string, model: string): Model {
       }
     },
     async prepare() {},
-    async chat({ system, user, schema, signal }) {
+    async chat({ system, user, schema, temperature = 0.2, signal }) {
       const send = (format: object | null) =>
         fetch(`${base}/chat/completions`, {
           method: "POST",
@@ -218,7 +220,7 @@ function serverModel(url: string, model: string): Model {
           signal,
           body: JSON.stringify({
             model,
-            temperature: 0.2,
+            temperature,
             stream: false,
             messages: [{ role: "system", content: system }, { role: "user", content: user }],
             ...(format ? { response_format: format } : {}),

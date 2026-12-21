@@ -12,7 +12,8 @@
     "assets": "node scripts/fetch-busytex.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "buttons": "node scripts/download-buttons.mjs"
+    "buttons": "node scripts/download-buttons.mjs",
+    "eval": "vite build --mode eval && vite preview --mode eval --outDir dist-eval"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

@@ -63,7 +63,7 @@
                     {#if d.file}<span class="where">{d.file}{d.line ? `:${d.line}` : ""}</span>{/if}
                   </button>
                   {#if assistant.canFix(d) && !fix}
-                    <button class="ai" title="Find a fix with a language model on this computer, checked by compiling" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /> AI Fix</button>
+                    <button class="ai" aria-label="AI Fix" title="Find a fix with a language model on this computer, checked by compiling" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">AI Fix</span></button>
                   {/if}
                 </div>
                 {#if fix}<AiFixPanel {d} s={fix} />{/if}
@@ -103,6 +103,11 @@
   .item > button:first-child { flex: 1; min-width: 0; }
   .ai { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 8px; border-radius: 6px; color: var(--accent); }
   .ai:hover { background: var(--accent-soft); }
+  /* In a narrow list the button keeps only its icon, so messages have room. */
+  .body { container-type: inline-size; }
+  @container (max-width: 420px) {
+    .ai .label { display: none; }
+  }
   .item > button:first-child { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; }
   .item > button:first-child:hover:not(:disabled) { background: var(--paper-sunk); }
   .item > button:first-child:disabled { cursor: default; }

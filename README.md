@@ -111,13 +111,20 @@ npm run build    # writes dist-extension/ and TypeToTeX-Extension.zip
 
 `npm test` runs the unit tests and `npm run check` the type checker. `npm run dev` serves the editor at http://localhost:5310; in a Chromium-based browser it uses real folders, and with `?demo` an in-memory sample project.
 
+`npm run eval` builds the app with two extra pages and serves them at http://localhost:5311 under the extension's content security policy (needs `npm run assets` first):
+
+- `/ai-eval.html` runs AI Fix on the broken documents in `src/eval/cases.ts` with the real TeX engine and shows what was fixed. Pick the model in the address: `?provider=webllm&model=Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC`, `?provider=server&url=http://localhost:1234/v1&name=qwen2.5-coder-7b-instruct` (the server must allow cross-origin requests, as `lms server start --cors` does) or `?provider=chrome`; add `&run` to start at once.
+- `/app-test.html` is the whole app with a project folder kept in the browser's private storage, for browsers with no folder picker. `?reset` starts again from a sample document with errors.
+
 ## AI Fix
 
 AI Fix suggests a change for a compile error, and checks it before showing it to you:
 
-1. **Common errors are fixed by built-in rules:** a missing package (`\includegraphics` without graphicx, `align` without amsmath, and about 130 other commands and environments) gets a `\usepackage` line.
-2. **Other errors go to a language model**, with the error and the lines around it.
-3. **TeX checks the change.** The project is typeset once in memory with the change applied, and the change is labelled *Checked* only if the error is gone. If the model's first answer doesn't compile, it gets one more try. Nothing is written to your files until you click **Apply**.
+1. **Common errors are fixed by built-in rules:** a missing package (`\includegraphics` without graphicx, `align` without amsmath, and about 130 other commands and environments) gets a `\usepackage` line, and so do lists that need fonts the browser's TeX lacks (`lmodern`).
+2. **Other errors go to a language model**, with the line to fix, the lines around it and a plain-words note on what that TeX error usually means.
+3. **TeX checks the change.** The project is typeset once in memory with the change applied, and the change is labelled *Checked* only if the error is gone. If the model's first answer doesn't work, it's shown what went wrong and gets one more try. Nothing is written to your files until you click **Apply**.
+
+Errors TeX reports without a line, such as "File ended while scanning use of \textbf" for a missing `}`, are traced back to where the unclosed argument starts, so the problems list can jump there and AI Fix can work on them.
 
 Choose the model in **Settings → AI assistant**. Your document stays on your computer with every option:
 
@@ -128,7 +135,16 @@ Choose the model in **Settings → AI assistant**. Your document stays on your c
 | **A model in the browser** | Qwen2.5 Coder 1.5B (about 900 MB) or 3B (about 1.7 GB), run on the GPU with [WebLLM](https://github.com/mlc-ai/web-llm) | Downloaded once, after you agree, and kept in the browser's cache; **Delete download** in Settings removes it. Needs WebGPU. |
 | **A model server on this computer** | Ollama, LM Studio or another OpenAI-compatible server on `localhost` | Chrome asks once for permission to reach it. For Ollama, allow the extension with `OLLAMA_ORIGINS=chrome-extension://*`. |
 
-In testing on real TeX errors (math outside `$…$`, mismatched environments, misspelled commands, extra table columns), Qwen2.5 Coder 1.5B in the browser fixed 7 of 9, taking 1–4 s each; Qwen2.5 Coder 7B through LM Studio fixed all 9. AI Fix works on errors that have a file and line. Errors such as "File ended while scanning…", which point at no line, aren't offered yet.
+### How well it works
+
+Measured with `npm run eval` (see [Build](#build)) on 29 small documents, each with one common mistake: math outside `$…$`, an unescaped `&`, `#`, `%` or `_`, misspelled commands and environments, unbalanced braces, mismatched or unclosed environments, extra table columns, `\left` without `\right`, double subscripts, missing units and missing packages. A case counts as fixed when TeX's check confirms the error is gone with nothing new broken.
+
+| Model | Fixed | Time per fix |
+|---|---|---|
+| Qwen2.5 Coder 1.5B in the browser (default) | 23–24 of 29 (5 by the built-in rules) | about 2 s; the first use downloads about 900 MB, and later visits load it in a few seconds |
+| Qwen2.5 Coder 7B through LM Studio | 28 of 29 | about 5.5 s |
+
+The 1.5B model still misses some cases that need more than a one-line change: a whole new list around a stray `\item`, or a table row with an extra cell. When it can't find a change that compiles, AI Fix says so instead of offering a broken one. Qwen2.5 Coder 3B and Chrome's built-in model haven't been measured yet.
 
 ## Limits
 

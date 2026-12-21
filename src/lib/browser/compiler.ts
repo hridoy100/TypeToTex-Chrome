@@ -1,7 +1,7 @@
 // Builds a project with the TeX worker and writes the results to the
 // project's hidden .typetotex folder, as the desktop app does.
 import type { BuildOutcome, Diagnostic, Engine } from "../api";
-import { hints, localize, parseLog } from "./diagnostics";
+import { hints, locate, localize, parseLog } from "./diagnostics";
 import type { Workspace } from "./fs";
 import type { CompileJob, CompileResult, JobFile, WorkerReply } from "./tex/protocol";
 
@@ -116,7 +116,7 @@ export class Compiler {
     const transfer = files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
     const result = await this.run({ engine, mode: "fast", stem, entry: mainFile, files, dirs, carry: carried.map((f) => ({ ...f })) }, transfer);
     const known = new Set(handles.map((h) => h.path));
-    const found = localize(parseLog(result.log), result.projectDir, known);
+    const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles, overrides);
     return [...hints(found), ...found];
   }
 
@@ -191,7 +191,7 @@ export class Compiler {
     }
 
     const known = new Set(handles.map((h) => h.path));
-    const found = localize(parseLog(result.log), result.projectDir, known);
+    const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles);
     const diagnostics = [...hints(found), ...found, ...notes];
     const hasErrors = diagnostics.some((d) => d.severity === "error");
     const pdfExists = result.pdf !== null || (await ws.exists(pdfPath)) === "file";
@@ -207,6 +207,16 @@ export class Compiler {
       part: mode === "part" ? file : null,
     };
   }
+}
+
+/** Find the line of errors TeX reported without one, by looking in the .tex sources. Only reads them when needed. */
+async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; handle: FileSystemFileHandle }>, overrides: Record<string, string> = {}): Promise<Diagnostic[]> {
+  if (!found.some((d) => d.severity === "error" && d.line === null && d.message.endsWith('")'))) return found;
+  const sources: Record<string, string> = {};
+  for (const { path, handle } of handles) {
+    if (path.endsWith(".tex")) sources[path] = overrides[path] ?? (await (await handle.getFile()).text());
+  }
+  return locate(found, sources);
 }
 
 /**

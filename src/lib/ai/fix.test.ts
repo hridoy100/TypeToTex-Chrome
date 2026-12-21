@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, applyProposal, excerpt, judge, lineShift, loadedPackages, missingPackage, parseReply, proposalFromReply, ruleFix } from "./fix";
+import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, judge, lineShift, loadedPackages, missingPackage, parseReply, proposalFromReply, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -36,6 +36,12 @@ describe("missing packages", () => {
     expect(addPackage("Hello", "x")).toBeNull();
   });
 
+  it("loads lmodern for the missing-fonts hint, which has no line", () => {
+    const hint = { severity: "error" as const, file: null, line: null, message: "This document needs fonts that aren't bundled (T1 or TS1, used by list bullets among others). Add \\usepackage{lmodern} to the preamble." };
+    expect(fixable(hint)).toBe(true);
+    expect(ruleFix(hint, "main.tex", doc)?.usePackage).toBe("lmodern");
+  });
+
   it("offers a rule fix only when the package isn't loaded", () => {
     const d = err('Undefined control sequence. (near "\\includegraphics")');
     expect(ruleFix(d, "main.tex", doc)?.usePackage).toBe("graphicx");
@@ -58,7 +64,9 @@ describe("model replies", () => {
     expect(r).toEqual({ explanation: "Missing brace.", fixed: "\\textbf{x}\n\\frac{1}{2}", package: "" });
     expect(parseReply("```\nx\n```\nExplanation: y\nPackage: \\usepackage{bm}")?.package).toBe("bm");
     expect(parseReply("```\nx\n```\nExplanation: Wrong end. Package: none")?.explanation).toBe("Wrong end.");
-    expect(parseReply("no code here")).toBeNull();
+    expect(parseReply("Explanation: nothing")).toBeNull();
+    // Bare lines with no code block (seen with Qwen2.5 Coder 0.5B).
+    expect(parseReply("a\n\\frac{1}{2}\nExplanation: brace")).toMatchObject({ fixed: "a\n\\frac{1}{2}\n", explanation: "brace" });
   });
 
   const reply = (fixed: string) => ({ explanation: "Fix.", fixed, package: "" });
@@ -92,6 +100,34 @@ describe("model replies", () => {
     expect(proposalFromReply(reply("\\item $x^2$"), "main.tex", e)?.replacement).toEqual(["    \\item $x^2$"]);
   });
 
+  it("renames the \\end when the model renames only the \\begin (seen with Qwen2.5 Coder 1.5B)", () => {
+    const e = excerpt(["Intro.", "", "\\begin{itemze}", "  \\item One", "\\end{itemze}", "", "End."].join("\n"), 3);
+    const p = proposalFromReply(reply("\\begin{itemize}"), "main.tex", e)!;
+    expect(p).toMatchObject({ start: 3, end: 5, replacement: ["\\begin{itemize}", "  \\item One", "\\end{itemize}"] });
+  });
+
+  it("pairs a one-line reply with the line asked about (seen with Qwen2.5 Coder 7B)", () => {
+    const e = excerpt(["Intro.", "", "\\begin{itemize}", "  \\item One", "\\end{enumerate}", "", "End."].join("\n"), 5);
+    expect(proposalsFromReply(reply("\\end{itemize}"), "main.tex", e, 5).at(-1)).toMatchObject({ start: 5, end: 5, original: ["\\end{enumerate}"], replacement: ["\\end{itemize}"] });
+  });
+
+  it("closes an environment before \\end{document} instead of replacing it (seen with Qwen2.5 Coder 7B)", () => {
+    const e = excerpt(["\\begin{itemize}", "  \\item One", "", "End.", "\\end{document}"].join("\n"), 5);
+    const p = proposalsFromReply(reply("\\end{itemize}"), "main.tex", e, 5).at(-1)!;
+    expect(p).toMatchObject({ start: 5, end: 4, original: [], replacement: ["\\end{itemize}"] });
+    expect(applyProposal(p, "main.tex", { "main.tex": e.lines.join("\n") })!["main.tex"].split("\n").slice(-2)).toEqual(["\\end{itemize}", "\\end{document}"]);
+  });
+
+  it("doesn't count a change of indentation alone (seen with Qwen2.5 Coder 1.5B)", () => {
+    const e = excerpt(["\\begin{itemize}", "  \\item One", "\\end{document}"].join("\n"), 3);
+    const p = proposalsFromReply(reply("\\item One\n\\end{itemize}\n\\end{document}"), "main.tex", e, 3).at(-1)!;
+    expect(p).toMatchObject({ original: [], replacement: ["\\end{itemize}"], start: 3 });
+  });
+
+  it("ignores stray code fences", () => {
+    expect(proposalFromReply(reply("```latex\n\\frac{1}{2}\n```"), "main.tex", ex)).toMatchObject({ replacement: ["\\frac{1}{2}"] });
+  });
+
   it("adds a line between others", () => {
     const p = proposalFromReply(reply("b\n\\frac{1}{2\n}\nc"), "main.tex", ex)!;
     expect(p).toMatchObject({ start: 4, end: 3, original: [], replacement: ["}"] });
@@ -101,7 +137,26 @@ describe("model replies", () => {
   it("rejects replies that change nothing, rewrite everything or add a preamble", () => {
     expect(proposalFromReply(reply(source), "main.tex", ex)).toBeNull();
     expect(proposalFromReply(reply("completely\nunrelated\ntext here"), "main.tex", ex)).toBeNull();
-    expect(proposalFromReply(reply("\\documentclass{article}\n\\begin{document}\n\\frac{1}{2}"), "main.tex", ex)).toBeNull();
+    expect(proposalFromReply(reply("This error happens because the brace is missing in the fraction."), "main.tex", ex)).toBeNull();
+  });
+
+  it("drops a document frame the model echoed around its fix (seen with Qwen2.5 Coder 1.5B)", () => {
+    const p = proposalFromReply(reply("\\documentclass{article}\n\\begin{document}\nb\n\\frac{1}{2}\n\\end{document}"), "main.tex", ex)!;
+    expect(p).toMatchObject({ start: 3, end: 3, original: ["\\frac{1}{2"], replacement: ["\\frac{1}{2}"] });
+  });
+
+  it("moves an added \\usepackage line to the preamble", () => {
+    const p = proposalFromReply(reply("\\usepackage{xcolor}\nb\n\\frac{1}{2}"), "main.tex", ex)!;
+    expect(p).toMatchObject({ usePackage: "xcolor", replacement: ["\\frac{1}{2}"] });
+  });
+
+  it("offers the change nearest the error on its own first", () => {
+    const lines = ["a & b & c \\\\", "\\end{tabular}", "", "\\beign{center}"];
+    const e = excerpt(lines.join("\n"), 1);
+    const ps = proposalsFromReply(reply("a & b \\\\\n\\end{tabular}\n\n\\begin{center}"), "main.tex", e, 1);
+    expect(ps).toHaveLength(2);
+    expect(ps[0]).toMatchObject({ start: 1, end: 1, replacement: ["a & b \\\\"] });
+    expect(ps[1]).toMatchObject({ start: 1, end: 4 });
   });
 
   it("applies a proposal, and refuses when the lines have changed", () => {
@@ -115,6 +170,27 @@ describe("model replies", () => {
     const out = applyProposal(rule, "main.tex", { "main.tex": doc, "ch1.tex": "x" })!;
     expect(Object.keys(out)).toEqual(["main.tex"]);
     expect(loadedPackages(out["main.tex"])).toContain("graphicx");
+  });
+});
+
+describe("the prompt", () => {
+  it("says what common errors mean", () => {
+    expect(adviceFor(err("Missing $ inserted."))).toContain("$");
+    expect(adviceFor(err("\\begin{itemize} on input line 6 ended by \\end{enumerate}."))).toContain("don't match");
+    expect(adviceFor(err("Something new."))).toBeNull();
+  });
+
+  it("ends with the instruction, not a code block to copy", () => {
+    const e = excerpt("a\nx^2\nb", 2);
+    const prompt = userPrompt(err("Missing $ inserted.", 2), "main.tex", e, []);
+    expect(prompt.trim().split("\n").at(-1)).toBe("Now write the corrected line 2. It must differ from the original.");
+    expect(prompt).toContain("What it usually means:");
+  });
+
+  it("points at the paragraph's last line when TeX stopped at the blank line after it", () => {
+    const e = excerpt("a\nThe value $x + y is positive.\n\nb", 3, 4, 3);
+    expect(focusLine(e, 3)).toBe(2);
+    expect(focusLine(e, 4)).toBe(4);
   });
 });
 

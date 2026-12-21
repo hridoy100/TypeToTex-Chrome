@@ -3,10 +3,8 @@
 // every proposal is typeset once in memory to check it before it's offered.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
-import {
-  AFTER, BEFORE, SYSTEM_PROMPT, applyProposal, excerpt, fixable, judge, lineShift, loadedPackages,
-  parseReply, proposalFromReply, ruleFix, userPrompt, type Proposal, type Verdict,
-} from "./fix";
+import { applyProposal, fixable, type Proposal, type Verdict } from "./fix";
+import { modelStep, ruleStep, type FixJob } from "./engine";
 import { allowServer, pickModel, type Model } from "./models";
 
 export type FixPhase =
@@ -35,12 +33,7 @@ export interface FixState {
   attempt: number;
 }
 
-/** Model replies tried per error before giving up. */
-const ATTEMPTS = 2;
-
 const BLANK: FixState = { phase: "starting", progress: null, progressText: "", modelName: "", downloadSize: "", proposal: null, verdict: null, message: "", attempt: 0 };
-
-const RANK: Record<Verdict["kind"], number> = { fixed: 0, partial: 1, failed: 2 };
 
 export const fixKey = (d: Diagnostic) => `${d.file ?? ""}:${d.line ?? ""}:${d.message}`;
 
@@ -93,59 +86,33 @@ class Assistant {
 
   private async find(key: string, d: Diagnostic, download: boolean, signal: AbortSignal) {
     const main = app.mainFile;
-    const before = app.outcome?.diagnostics ?? [];
-    if (!main || !d.file) return this.set(key, { phase: "unavailable", message: "AI Fix needs a main document and an error with a file and line." });
-    const texts: Record<string, string> = { [d.file]: await app.textOf(d.file) };
-    if (!(main in texts)) texts[main] = await app.textOf(main);
-
-    const check = async (p: Proposal): Promise<Verdict | null> => {
-      const changes = applyProposal(p, main, texts);
-      if (!changes) return null;
-      this.set(key, { phase: "checking" });
-      const after = await api.checkFix(main, app.engine, changes);
-      if (signal.aborted) throw new DOMException("Stopped", "AbortError");
-      return judge(d, before, after, lineShift(p, d, main, texts, changes));
+    if (!main) return this.set(key, { phase: "unavailable", message: "AI Fix needs a main document. Choose one in Settings." });
+    const texts: Record<string, string> = { [main]: await app.textOf(main) };
+    if (d.file && !(d.file in texts)) texts[d.file] = await app.textOf(d.file);
+    const engine = app.engine;
+    const job: FixJob = {
+      target: d,
+      mainFile: main,
+      texts,
+      before: app.outcome?.diagnostics ?? [],
+      checkBuild: (changes) => api.checkFix(main, engine, changes),
+      signal,
+      onPhase: (phase, attempt) => this.set(key, { phase, attempt }),
     };
 
     // 1. Errors with a sure answer, such as a missing package, need no model.
-    const rule = ruleFix(d, main, texts[main]);
-    if (rule) {
-      const verdict = await check(rule);
-      // A new error after it (say, an image file that's missing) is a separate problem: still offer it.
-      if (verdict && verdict.kind !== "failed") return this.set(key, { phase: "done", proposal: rule, verdict, modelName: "Built-in rule" });
-    }
+    const rule = await ruleStep(job);
+    if (rule) return this.set(key, { phase: "done", proposal: rule.proposal, verdict: rule.verdict, modelName: "Built-in rule" });
 
-    // 2. Ask the language model.
+    // 2. Ask the language model, which needs to know where the error is.
+    if (!d.file || !d.line) return this.set(key, { phase: "failed", message: "This error doesn't say where it is, so there's nothing to show the model." });
     const model = await pickModel($state.snapshot(app.settings.ai));
     if (!model) return this.set(key, { phase: "unavailable", message: "AI Fix is turned off in Settings." });
     this.set(key, { modelName: model.name });
     if (!(await this.ready(key, model, download))) return;
     if (signal.aborted) throw new DOMException("Stopped", "AbortError");
-
-    const ex = excerpt(texts[d.file], d.line ?? 1, BEFORE, AFTER);
-    const packages = loadedPackages(texts[main]);
-    let best: { proposal: Proposal; verdict: Verdict } | null = null;
-    let previous: { reply: string; error: string } | undefined;
-    for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-      this.set(key, { phase: "thinking", attempt });
-      const reply = await model.chat({ system: SYSTEM_PROMPT, user: userPrompt(d, d.file, ex, packages, previous), signal });
-      if (signal.aborted) throw new DOMException("Stopped", "AbortError");
-      const parsed = parseReply(reply);
-      const proposal = parsed && proposalFromReply(parsed, d.file, ex);
-      if (!proposal) {
-        previous = { reply, error: "it had no usable code block. Put the corrected lines in a ```latex block" };
-        continue;
-      }
-      const verdict = await check(proposal);
-      if (!verdict) {
-        previous = { reply, error: "the change could not be applied" };
-        continue;
-      }
-      if (!best || RANK[verdict.kind] < RANK[best.verdict.kind]) best = { proposal, verdict };
-      if (verdict.kind === "fixed") break;
-      previous = { reply, error: `with that change TeX reports: ${verdict.errors[0]?.message ?? "the same error"}` };
-    }
-    if (best) this.set(key, { phase: "done", ...best });
+    const found = await modelStep(job, model);
+    if (found) this.set(key, { phase: "done", proposal: found.proposal, verdict: found.verdict });
     else this.set(key, { phase: "failed", message: "The model didn't come up with a usable change. Try again, or pick a larger model in Settings." });
   }
 

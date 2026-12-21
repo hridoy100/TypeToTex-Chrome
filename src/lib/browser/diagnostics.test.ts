@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hints, localize, parseLog } from "./diagnostics";
+import { hints, locate, localize, parseLog } from "./diagnostics";
 
 const LOG = String.raw`This is pdfTeX, Version 3.141592653
 (./main.tex
@@ -83,5 +83,39 @@ describe("engine errors", () => {
   it("suggests lmodern for missing T1 fonts", () => {
     expect(hints(parseLog(log))[0].message).toContain("\\usepackage{lmodern}");
     expect(hints(parseLog("(./main.tex [1] )"))).toEqual([]);
+  });
+});
+
+describe("errors without a line", () => {
+  // As BusyTeX's pdfTeX writes it for "Text with \textbf{bold." and no closing brace.
+  const log = String.raw`(./main.tex
+Runaway argument?
+{bold. \par \section {Results \par More text. \par \end {document}
+! File ended while scanning use of \textbf .
+<inserted text> 
+                \par 
+<*> main.tex
+`;
+  const source = ["\\documentclass{article}", "\\begin{document}", "", "Text with \\textbf{bold.", "", "\\section{Results}", "\\end{document}"].join("\n");
+
+  it("keeps where the runaway argument starts", () => {
+    const [d] = parseLog(log);
+    expect(d.message).toBe('File ended while scanning use of \\textbf . (near "{bold.")');
+    expect(d.line).toBeNull();
+  });
+
+  it("finds that place in the sources", () => {
+    const [d] = locate(parseLog(log), { "other.tex": "\\textbf{x}", "main.tex": source });
+    expect(d).toMatchObject({ file: "main.tex", line: 4 });
+  });
+
+  it("finds a later argument that ran away", () => {
+    const d = { severity: "error" as const, file: null, line: null, message: 'File ended while scanning use of \\frac . (near "{2$ in all cases.")' };
+    expect(locate([d], { "main.tex": "a\nThe ratio is $\\frac{1}{2$ in all cases.\nb" })[0]).toMatchObject({ file: "main.tex", line: 2 });
+  });
+
+  it("leaves errors it can't place alone", () => {
+    const d = { severity: "error" as const, file: null, line: null, message: "Emergency stop." };
+    expect(locate([d], { "main.tex": source })).toEqual([d]);
   });
 });

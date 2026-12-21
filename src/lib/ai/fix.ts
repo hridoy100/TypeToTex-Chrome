@@ -127,8 +127,11 @@ export function addPackage(source: string, name: string): string | null {
 }
 
 /** A built-in fix for this error that needs no model, or null. */
+/** The hint the compiler adds when fonts the browser's TeX lacks are needed (see diagnostics.ts). */
+const FONT_HINT = /^This document (needs fonts|uses T1 fonts) that aren't bundled/;
+
 export function ruleFix(d: Diagnostic, mainFile: string, mainSource: string): Proposal | null {
-  const pkg = missingPackage(d);
+  const pkg = FONT_HINT.test(d.message) ? "lmodern" : missingPackage(d);
   if (!pkg) return null;
   const loaded = loadedPackages(mainSource);
   if ((PROVIDED_BY[pkg] ?? [pkg]).some((p) => loaded.includes(p))) return null;
@@ -140,7 +143,9 @@ export function ruleFix(d: Diagnostic, mainFile: string, mainSource: string): Pr
     original: [],
     replacement: [],
     usePackage: pkg,
-    explanation: `This needs the ${pkg} package, which the document doesn't load. Adds \\usepackage{${pkg}} to the preamble.`,
+    explanation: pkg === "lmodern"
+      ? "The built-in TeX lacks the default T1 and TS1 fonts (used by \\textbullet in lists, for one). Latin Modern has them: adds \\usepackage{lmodern}."
+      : `This needs the ${pkg} package, which the document doesn't load. Adds \\usepackage{${pkg}} to the preamble.`,
     source: "rule",
   };
 }
@@ -148,8 +153,8 @@ export function ruleFix(d: Diagnostic, mainFile: string, mainSource: string): Pr
 // ---- Prompting the model ----------------------------------------------
 
 /** Lines around the error that the model is shown and may rewrite. */
-export const BEFORE = 5;
-export const AFTER = 5;
+export const BEFORE = 4;
+export const AFTER = 3;
 
 export interface Excerpt {
   start: number;
@@ -169,35 +174,99 @@ export function excerpt(source: string, line: number, before = BEFORE, after = A
 // strings is easily mangled (\t, \f, \b and \n begin \textbf, \frac, \begin
 // and \newline), and small models write a code block more reliably anyway.
 export const SYSTEM_PROMPT = `You fix LaTeX compile errors.
-You are given an error from the LaTeX log and the lines of the source around it.
+You are given an error from the LaTeX log, what it usually means, the line to fix, and the lines around it.
 Answer in exactly this form:
 
 ` + "```latex" + `
-<the corrected lines>
+<the corrected line>
 ` + "```" + `
 Explanation: <one short sentence saying what was wrong>
 Package: <a package to load with \\usepackage, or none>
 
 Rules:
-- In the code block, write the lines you change, and you may include the lines around them unchanged.
-- Change as little as possible. Keep the author's wording, spacing and comments.
+- Write only the corrected line. If the fix needs a line added or removed next to it, write those lines too, in order.
+- The corrected line must differ from the original: copying it unchanged is never right.
+- Change as little as possible. Keep the author's wording and spacing.
 - Never add \\documentclass, \\begin{document} or a preamble.
-- If a package is missing, name it after "Package:" and leave the lines as they are.`;
+- If a package is missing, name it after "Package:" and write the line unchanged.
+
+Example. Error: Undefined control sequence. (near "See \\textti")
+Line to fix: See \\textti{Nature} for details.
+Answer:
+` + "```latex" + `
+See \\textit{Nature} for details.
+` + "```" + `
+Explanation: \\textti is a misspelling of \\textit.
+Package: none`;
+
+/** What common TeX errors usually mean, to point a small model the right way. */
+const ADVICE: Array<[RegExp, string]> = [
+  [/^Missing \$ inserted/, "A math-only character or command (such as ^, _, \\alpha or \\frac) is in ordinary text, or a $ is missing. Put the math between $ and $. If it's ordinary text, such as a file name, escape the character: \\_ or \\^{}."],
+  [/^Misplaced alignment tab character &/, "An & outside a table. In text, write \\&."],
+  [/^You can't use `macro parameter character #'/, "A # in text. Write \\#."],
+  [/^Extra alignment tab has been changed to \\cr/, "A table row has more cells (separated by &) than the table has columns. Remove the extra cell, or add a column to the \\begin{tabular}{...} spec."],
+  [/^Lonely \\item/, "An \\item outside a list. Put it inside \\begin{itemize} ... \\end{itemize}, or remove the \\item."],
+  [/^There's no line here to end/, "A \\\\ line break at the start of a paragraph, where there's no line to end. Remove the \\\\."],
+  [/^Something's wrong--perhaps a missing \\item/, "Text in a list before any \\item. Start the line with \\item."],
+  [/^\\caption outside float/, "A \\caption outside a figure or table. Put it inside \\begin{figure} ... \\end{figure}, or remove it."],
+  [/^Double (subscript|superscript)/, "Two _ or ^ in a row, such as x_1_2. Group them with braces: x_{1_2} or x_{12}."],
+  [/^Too many \}'s/, "There's a } with no matching {. Remove the extra }."],
+  [/^Undefined control sequence/, "A command that doesn't exist, usually a misspelling of a real one. Fix the spelling."],
+  [/^Environment .* undefined/, "An environment name that doesn't exist, usually a misspelling. Fix it in both \\begin and \\end."],
+  [/ended by \\end\{/, "The \\begin{...} and \\end{...} names don't match, or an environment isn't closed. Make the \\end match the \\begin, or add the missing \\end."],
+  [/^File ended while scanning use of/, "A { is never closed. Add the missing } where the argument should end."],
+  [/^Paragraph ended before .* was complete/, "A { is never closed before the paragraph ends. Add the missing }."],
+  [/^Missing \} inserted/, "Braces or $ signs don't balance. Add the missing } or remove an extra {."],
+  [/^Extra \}, or forgotten \$/, "A } or $ is out of place. Balance the braces and the $ signs."],
+  [/^Missing \\right\. inserted/, "A \\left( has no matching \\right). Add \\right) (or \\right. for none)."],
+  [/^Extra \\right/, "A \\right has no matching \\left. Add the \\left or remove the \\right."],
+  [/^Illegal unit of measure/, "A length without a unit, such as \\vspace{1}. Add a unit: pt, cm, mm, in or em."],
+  [/^Missing number, treated as zero/, "A number or length is missing where one is needed, such as an empty \\vspace{}."],
+  [/^Display math should end with \$\$/, "$$ signs don't balance. Close the display math, or use \\[ ... \\]."],
+  [/^Missing \\begin\{document\}/, "Text before \\begin{document}. Move it into the document or remove it."],
+  [/^Bad math environment delimiter/, "\\[ and \\] or \\( and \\) don't match, or one is used inside math."],
+  [/^Undefined tab position|^Misplaced \\(noalign|cr)/, "A table or \\hline is out of place, often a missing \\\\ at the end of the row before it."],
+];
+
+export function adviceFor(d: Diagnostic): string | null {
+  return ADVICE.find(([re]) => re.test(d.message))?.[1] ?? null;
+}
+
+/**
+ * The line to show the model as the one to fix: the error's line, or for
+ * errors TeX reports at the blank line ending a paragraph ("Missing $
+ * inserted"), the last line of that paragraph.
+ */
+export function focusLine(ex: Excerpt, line: number): number {
+  let at = Math.min(Math.max(line, ex.start), ex.end);
+  while (at > ex.start && !ex.lines[at - ex.start].trim()) at--;
+  return at;
+}
 
 export function userPrompt(d: Diagnostic, file: string, ex: Excerpt, packages: string[], previous?: { reply: string; error: string }): string {
-  const errorLine = ex.lines[(d.line ?? ex.start) - ex.start] ?? "";
+  const at = focusLine(ex, d.line ?? ex.start);
+  const advice = adviceFor(d);
   const parts = [
     `Error in ${file}${d.line ? ` at line ${d.line}` : ""}: ${d.message}`,
+    ...(advice ? [`What it usually means: ${advice}`] : []),
     `Packages loaded: ${packages.length ? packages.join(", ") : "none"}`,
-    `The line TeX stopped at: ${errorLine.trim() || "(an empty line: the cause is usually just above it)"}`,
-    `Source, lines ${ex.start} to ${ex.end}:`,
+    "",
+    `The line to fix (line ${at}):`,
+    "```latex",
+    ex.lines[at - ex.start],
+    "```",
+    "",
+    `The lines around it (${ex.start} to ${ex.end}), for context only:`,
     "```latex",
     ex.lines.join("\n"),
     "```",
   ];
   if (previous) {
-    parts.push(`Your previous answer did not work: ${previous.error}`, "Try a different fix.");
+    const tried = parseReply(previous.reply)?.fixed.trim();
+    if (tried) parts.push("", "Your previous answer was:", "```latex", tried, "```");
+    parts.push(`It did not work: ${previous.error}`, "Try a different fix.");
   }
+  parts.push("", `Now write the corrected line ${at}. It must differ from the original.`);
   return parts.join("\n");
 }
 
@@ -210,14 +279,27 @@ export interface Reply {
 
 /** Read the model's reply: the first code block, and the Explanation and Package lines. */
 export function parseReply(text: string): Reply | null {
-  const block = /```[^\n]*\n([\s\S]*?)(?:\n```|$)/.exec(text.replace(/\r\n/g, "\n"));
-  if (!block) return null;
-  const after = text.slice((block.index ?? 0) + block[0].length);
+  text = text.replace(/\r\n/g, "\n");
+  const block = /```[^\n]*\n([\s\S]*?)(?:\n```|$)/.exec(text);
+  let fixed: string;
+  let after: string;
+  if (block) {
+    fixed = block[1];
+    after = text.slice((block.index ?? 0) + block[0].length);
+  } else {
+    // No code block: small models sometimes answer with the bare lines. Take
+    // everything before the Explanation line; lining it up with the source
+    // later throws it away if it's prose.
+    const at = text.search(/^\s*(explanation|package)\s*:/im);
+    fixed = at >= 0 ? text.slice(0, at) : text;
+    after = at >= 0 ? text.slice(at) : "";
+    if (!fixed.trim()) return null;
+  }
   const said = /explanation\s*:\s*(.+)/i.exec(after)?.[1] ?? /explanation\s*:\s*(.+)/i.exec(text)?.[1] ?? "";
   // Some models put both answers on one line.
   const explanation = said.replace(/\s*package\s*:.*$/i, "").trim();
-  const pkg = /package\s*:\s*\\?(?:usepackage\{)?([A-Za-z][\w-]*)/i.exec(after)?.[1] ?? "";
-  return { explanation, fixed: block[1], package: /^none$/i.test(pkg) ? "" : pkg };
+  const pkg = /package\s*:\s*\\?(?:usepackage\s*(?:\[[^\]]*\])?\{)?([A-Za-z][\w-]*)/i.exec(after)?.[1] ?? "";
+  return { explanation, fixed, package: /^none$/i.test(pkg) ? "" : pkg };
 }
 
 /** Longest change a model may make, in lines, before it's taken as a rewrite rather than a fix. */
@@ -248,6 +330,8 @@ function keepIndent(original: string, edited: string): string {
 
 /** Two lines this alike are the same line, edited. */
 const SAME_LINE = 0.5;
+/** Preference for pairing a reply line with the line the model was asked to fix. */
+const FOCUS_BONUS = 0.3;
 /** Cost of a line the model added or dropped in the middle of what it returned. */
 const GAP = 0.6;
 
@@ -257,7 +341,7 @@ type Step = { kind: "same" | "edit"; o: number; f: number } | { kind: "drop"; o:
  * Line up the model's lines with the excerpt. Lines it left out before and
  * after what it returned are context it didn't repeat, not deletions.
  */
-export function align(original: string[], fixed: string[]): Step[] {
+export function align(original: string[], fixed: string[], focus = -1): Step[] {
   const n = original.length;
   const m = fixed.length;
   const NONE = -1e9;
@@ -273,9 +357,14 @@ export function align(original: string[], fixed: string[]): Step[] {
       let best = NONE;
       let how = "";
       if (i > 0) {
-        const sim = similarity(original[i - 1], fixed[j - 1]);
-        if (sim >= SAME_LINE && score[i - 1][j - 1] > NONE && score[i - 1][j - 1] + sim > best) {
-          best = score[i - 1][j - 1] + sim;
+        // A document's frame is never edited, only kept; the line the model was asked about is the likeliest match.
+        const frame = FRAME.test(original[i - 1]) && original[i - 1].trim() !== fixed[j - 1].trim();
+        // \begin{x} and \end{x} look alike but are never edits of each other.
+        const opposite = /^\s*\\begin\{/.test(original[i - 1]) !== /^\s*\\begin\{/.test(fixed[j - 1]) && /^\s*\\(begin|end)\{/.test(original[i - 1]) && /^\s*\\(begin|end)\{/.test(fixed[j - 1]);
+        const sim = frame || opposite ? 0 : similarity(original[i - 1], fixed[j - 1]);
+        const bonus = i - 1 === focus && sim < 1 ? FOCUS_BONUS : 0;
+        if (sim >= SAME_LINE && score[i - 1][j - 1] > NONE && score[i - 1][j - 1] + sim + bonus > best) {
+          best = score[i - 1][j - 1] + sim + bonus;
           how = "pair";
         }
         if (score[i - 1][j] > NONE && score[i - 1][j] - GAP > best) {
@@ -300,7 +389,8 @@ export function align(original: string[], fixed: string[]): Step[] {
   while (j > 0 || (i > 0 && from[i][j] !== "skip" && from[i][j] !== "")) {
     const how = from[i][j];
     if (how === "pair") {
-      steps.push({ kind: original[i - 1] === fixed[j - 1] ? "same" : "edit", o: i - 1, f: j - 1 });
+      // Only the indentation differs: the line is kept as it is (an edit keeps the original indentation anyway).
+      steps.push({ kind: original[i - 1].trim() === fixed[j - 1].trim() ? "same" : "edit", o: i - 1, f: j - 1 });
       i--;
       j--;
     } else if (how === "drop") {
@@ -314,49 +404,111 @@ export function align(original: string[], fixed: string[]): Step[] {
   return steps.reverse();
 }
 
+/** Lines that frame a whole document, which models echo around their fix. */
+const FRAME = /^\s*\\(documentclass|begin\{document\}|end\{document\})/;
+const USEPACKAGE = /^\s*\\usepackage\s*(?:\[[^\]]*\])?\{([A-Za-z][\w-]*)\}\s*(%.*)?$/;
+
 /**
- * Turn a reply into a proposal over the excerpt, narrowed to the lines that
- * actually changed. Null when it changes nothing or far too much.
+ * Turn a reply into proposals over the excerpt, narrowed to the lines that
+ * changed. When the reply changes several separate places, the first
+ * proposal is just the place nearest the error, and the last is all of them:
+ * models like to tidy unrelated lines, and the smallest change that works is
+ * the one to offer. Empty when it changes nothing or far too much.
  */
-export function proposalFromReply(reply: Reply, file: string, ex: Excerpt): Proposal | null {
-  const fixed = reply.fixed.replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "").split("\n");
-  const pkg = /^[A-Za-z][\w-]*$/.test(reply.package) ? reply.package : null;
-  const steps = fixed.length === 1 && fixed[0] === "" ? [] : align(ex.lines, fixed);
-  // Lines that match nothing in the source can't be placed: the reply isn't about these lines.
-  if (steps.length && !steps.some((s) => s.kind === "same" || s.kind === "edit")) return null;
-  const changed = steps.map((s, k) => (s.kind === "same" ? -1 : k)).filter((k) => k >= 0);
+export function proposalsFromReply(reply: Reply, file: string, ex: Excerpt, errorLine: number | null = null): Proposal[] {
+  let pkg = /^[A-Za-z][\w-]*$/.test(reply.package) ? reply.package : null;
+  const source = new Set(ex.lines.map((l) => l.trim()));
+  const fixed: string[] = [];
+  for (const line of reply.fixed.replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "").split("\n")) {
+    // Stray code fences from replies that nest or repeat them.
+    if (/^\s*```/.test(line)) continue;
+    if (source.has(line.trim())) {
+      fixed.push(line);
+      continue;
+    }
+    // A document frame that isn't in these lines was echoed, not meant.
+    if (FRAME.test(line)) continue;
+    // A \usepackage line added to the body belongs in the preamble.
+    const use = USEPACKAGE.exec(line);
+    if (use) {
+      pkg ??= use[1];
+      continue;
+    }
+    fixed.push(line);
+  }
+  const explanation = reply.explanation || "Suggested fix.";
+  const focus = errorLine === null ? -1 : focusLine(ex, errorLine) - ex.start;
+  let steps = fixed.length === 0 || (fixed.length === 1 && fixed[0] === "") ? [] : align(ex.lines, fixed, focus);
+  if (steps.length && !steps.some((s) => s.kind === "same" || s.kind === "edit")) {
+    // Lines that match nothing in the source can't be placed, except environments being closed: they go before the line asked about.
+    if (focus < 0 || !fixed.every((l) => /^\s*\\end\{[^}]+\}\s*$/.test(l))) return [];
+    steps = [...fixed.map((_, f): Step => ({ kind: "add", f })), { kind: "same", o: focus, f: -1 }];
+  }
+  const changed = steps.map((st, k) => (st.kind === "same" ? -1 : k)).filter((k) => k >= 0);
   if (!changed.length) {
-    if (!pkg) return null;
-    return { file, start: ex.start, end: ex.start - 1, original: [], replacement: [], usePackage: pkg, explanation: reply.explanation || "Suggested fix.", source: "model" };
+    return pkg ? [{ file, start: ex.start, end: ex.start - 1, original: [], replacement: [], usePackage: pkg, explanation, source: "model" }] : [];
   }
-  const first = changed[0];
-  const last = changed[changed.length - 1];
-  const span = steps.slice(first, last + 1);
-  const original: string[] = [];
-  const replacement: string[] = [];
-  for (const s of span) {
-    if (s.kind !== "add") original.push(ex.lines[s.o]);
-    if (s.kind === "edit") replacement.push(keepIndent(ex.lines[s.o], fixed[s.f]));
-    else if (s.kind !== "drop") replacement.push(fixed[s.f]);
+  // Runs of changed steps, each a separate place in the source.
+  const hunks: Array<[number, number]> = [];
+  for (const k of changed) {
+    const last = hunks.at(-1);
+    if (last && k === last[1] + 1) last[1] = k;
+    else hunks.push([k, k]);
   }
-  // Where the span starts in the excerpt: its first original line, or, for pure additions, before the next one.
-  const firstOriginal = span.find((s) => s.kind !== "add") as { o: number } | undefined;
-  const nextOriginal = steps.slice(last + 1).find((s) => s.kind !== "add") as { o: number } | undefined;
-  const prevOriginal = [...steps.slice(0, first)].reverse().find((s) => s.kind !== "add") as { o: number } | undefined;
-  const at = firstOriginal?.o ?? nextOriginal?.o ?? (prevOriginal ? prevOriginal.o + 1 : 0);
-  if (original.length > MAX_CHANGED_LINES || replacement.length > MAX_CHANGED_LINES + 2) return null;
-  // Anything that would put a preamble into the body is not a fix.
-  if (replacement.some((l) => /\\documentclass|\\begin\{document\}/.test(l)) && !original.some((l) => /\\documentclass|\\begin\{document\}/.test(l))) return null;
-  return {
-    file,
-    start: ex.start + at,
-    end: ex.start + at + original.length - 1,
-    original,
-    replacement,
-    usePackage: pkg,
-    explanation: reply.explanation || "Suggested fix.",
-    source: "model",
+  const make = (first: number, last: number, withPackage: boolean): Proposal | null => {
+    const span = steps.slice(first, last + 1);
+    const original: string[] = [];
+    const replacement: string[] = [];
+    for (const s of span) {
+      if (s.kind !== "add") original.push(ex.lines[s.o]);
+      if (s.kind === "edit") replacement.push(keepIndent(ex.lines[s.o], fixed[s.f]));
+      else if (s.kind !== "drop") replacement.push(fixed[s.f]);
+    }
+    if (original.length > MAX_CHANGED_LINES || replacement.length > MAX_CHANGED_LINES + 2) return null;
+    // Where the span starts in the excerpt: its first original line, or, for pure additions, before the next one.
+    const firstOriginal = span.find((s) => s.kind !== "add") as { o: number } | undefined;
+    const nextOriginal = steps.slice(last + 1).find((s) => s.kind !== "add") as { o: number } | undefined;
+    const prevOriginal = [...steps.slice(0, first)].reverse().find((s) => s.kind !== "add") as { o: number } | undefined;
+    const at = firstOriginal?.o ?? nextOriginal?.o ?? (prevOriginal ? prevOriginal.o + 1 : 0);
+    return renameEnd({ file, start: ex.start + at, end: ex.start + at + original.length - 1, original, replacement, usePackage: withPackage ? pkg : null, explanation, source: "model" }, ex);
   };
+  const all = make(hunks[0][0], hunks[hunks.length - 1][1], true);
+  const out: Proposal[] = [];
+  if (hunks.length > 1 && errorLine !== null) {
+    // The hunk nearest the error line, on its own.
+    const distance = (p: Proposal) => (errorLine < p.start ? p.start - errorLine : errorLine > Math.max(p.end, p.start) ? errorLine - Math.max(p.end, p.start) : 0);
+    const singles = hunks.map(([a, b]) => make(a, b, true)).filter((p): p is Proposal => !!p);
+    singles.sort((x, y) => distance(x) - distance(y));
+    if (singles[0]) out.push(singles[0]);
+  }
+  if (all) out.push(all);
+  return out;
+}
+
+/**
+ * An environment renamed in its \begin is renamed in its \end too: models
+ * often fix only the line they were shown. Extends the proposal down to that
+ * \end when it's in the excerpt and the proposal left it alone.
+ */
+function renameEnd(p: Proposal, ex: Excerpt): Proposal {
+  const was = p.original.map((l) => /\\begin\{([^}]+)\}/.exec(l)?.[1]).find(Boolean);
+  const now = p.replacement.map((l) => /\\begin\{([^}]+)\}/.exec(l)?.[1]).find(Boolean);
+  if (!was || !now || was === now || p.replacement.some((l) => l.includes(`\\end{${was}}`) || l.includes(`\\end{${now}}`))) return p;
+  const from = p.end + 1 - ex.start;
+  const at = ex.lines.findIndex((l, i) => i >= from && l.includes(`\\end{${was}}`));
+  if (at < 0 || at - from > MAX_CHANGED_LINES) return p;
+  const between = ex.lines.slice(from, at + 1);
+  return {
+    ...p,
+    end: ex.start + at,
+    original: [...p.original, ...between],
+    replacement: [...p.replacement, ...between.slice(0, -1), between[between.length - 1].replace(`\\end{${was}}`, `\\end{${now}}`)],
+  };
+}
+
+/** The fullest proposal for a reply, or null. */
+export function proposalFromReply(reply: Reply, file: string, ex: Excerpt): Proposal | null {
+  return proposalsFromReply(reply, file, ex).at(-1) ?? null;
 }
 
 // ---- Applying and judging ---------------------------------------------
@@ -443,7 +595,7 @@ export function lineShift(p: Proposal, target: Diagnostic, mainFile: string, bef
 }
 
 /** True when the error points somewhere AI Fix can look. */
-export const fixable = (d: Diagnostic) => d.severity === "error" && !!d.file && !!d.line;
+export const fixable = (d: Diagnostic) => d.severity === "error" && ((!!d.file && !!d.line) || FONT_HINT.test(d.message));
 
 function stripComments(source: string): string {
   return source.replace(/(^|[^\\])%.*$/gm, "$1");

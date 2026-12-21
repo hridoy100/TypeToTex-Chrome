@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-extension/
+dist-eval/
 vendor/
 *.zip
 *.log

@@ -14,12 +14,21 @@ export function parseLog(log: string): Diagnostic[] {
   const lines = log.split(/\r?\n/);
   const files: Array<string | null> = [];
   const out: Diagnostic[] = [];
+  /** The text after "Runaway argument?": where an unclosed argument starts. */
+  let runaway: string | null = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
+    if (/^Runaway (argument|definition|text)\?/.test(line)) {
+      // Up to the first paragraph break: the rest is the document TeX swallowed.
+      runaway = (lines[i + 1] ?? "").split(/\s*\\par\b/)[0].trim().slice(0, 60) || null;
+      continue;
+    }
+
     const fle = fileLineError(line);
     if (fle) {
+      runaway = null;
       // Pull in "l.<n> <text>" context to help the reader see the culprit.
       for (const extra of lines.slice(i + 1, i + 1 + ERROR_CONTEXT + 3)) {
         if (extra.startsWith("l.")) {
@@ -50,12 +59,11 @@ export function parseLog(log: string): Diagnostic[] {
           break;
         }
       }
-      pushUnique(out, {
-        severity: "error",
-        file: current(files),
-        line: lineNo,
-        message: stripLatexError(line.slice(2).trim()),
-      });
+      let message = stripLatexError(line.slice(2).trim());
+      // "File ended while scanning use of \textbf." names no line; the runaway text shows where it began.
+      if (runaway && lineNo === null && /ended while scanning use of|Paragraph ended before/.test(message)) message += ` (near "${runaway}")`;
+      runaway = null;
+      pushUnique(out, { severity: "error", file: current(files), line: lineNo, message });
       continue;
     }
 
@@ -184,6 +192,36 @@ export function localize(diagnostics: Diagnostic[], projectDir: string, known: S
   });
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Give a line to errors TeX reported without one, when the log shows where
+ * the problem starts: for "File ended while scanning use of \textbf" the
+ * runaway argument's first words are found in the sources.
+ */
+export function locate(diagnostics: Diagnostic[], sources: Record<string, string>): Diagnostic[] {
+  return diagnostics.map((d) => {
+    if (d.line !== null || d.severity !== "error") return d;
+    const m = /use of (\\[A-Za-z@]+|\\.)\s*\.?\s*\(near "(.*)"\)$/.exec(d.message) ?? /before (\\[A-Za-z@]+) was complete\.?\s*\(near "(.*)"\)$/.exec(d.message);
+    if (!m) return d;
+    const [, cmd, text] = m;
+    // TeX prints the argument as tokens: up to the first control sequence or \par, it's the source text.
+    const start = text.split(/\s\\|\\par\b/)[0].trim().slice(0, 40);
+    if (!start) return d;
+    const words = start.split(/\s+/).map(escapeRe).join("\\s+");
+    const re = new RegExp(`${escapeRe(cmd)}\\s*(?:\\[[^\\]]*\\]\\s*)?${words}`);
+    const files = Object.keys(sources).sort((a, b) => (a === d.file ? -1 : b === d.file ? 1 : 0));
+    // The command followed by the text; else the text alone, which is where a later argument ran away (\frac{1}{2$).
+    for (const pattern of [re, new RegExp(words)]) {
+      for (const file of files) {
+        const found = pattern.exec(sources[file]);
+        if (found) return { ...d, file, line: sources[file].slice(0, found.index).split("\n").length };
+      }
+    }
+    return d;
+  });
+}
+
 /** A plain-words hint for errors that need a change to the document in the browser. */
 export function hints(diagnostics: Diagnostic[]): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -192,7 +230,7 @@ export function hints(diagnostics: Diagnostic[]): Diagnostic[] {
       severity: "error",
       file: null,
       line: null,
-      message: "This document uses T1 fonts that aren't bundled. Add \\usepackage{lmodern} after \\usepackage[T1]{fontenc}.",
+      message: "This document needs fonts that aren't bundled (T1 or TS1, used by list bullets among others). Add \\usepackage{lmodern} to the preamble.",
     });
   }
   return out;
