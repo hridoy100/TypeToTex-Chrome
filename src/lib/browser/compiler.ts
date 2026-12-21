@@ -96,6 +96,30 @@ export class Compiler {
     this.carry.delete(root);
   }
 
+  /**
+   * Typeset once with some files replaced in memory, to see whether a proposed
+   * change compiles. Nothing is written to the project and the references kept
+   * between builds are left as they were. Returns the problems TeX reported.
+   */
+  async check(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, overrides: Record<string, string>): Promise<Diagnostic[]> {
+    const source = overrides[mainFile] ?? (await ws.read(mainFile));
+    const asked = chosen ?? engineFromMagicComment(source) ?? "pdflatex";
+    const engine: Engine = asked === "lualatex" ? "xelatex" : asked;
+    const stem = stemOf(mainFile);
+    const carried = this.carry.get(root)?.get(stem) ?? (await loadCarry(ws, stem));
+    const { files: handles, dirs } = await ws.files();
+    const files: JobFile[] = await Promise.all(
+      handles.map(async ({ path, handle }) =>
+        path in overrides ? { path, contents: overrides[path] } : { path, contents: new Uint8Array(await (await handle.getFile()).arrayBuffer()) },
+      ),
+    );
+    const transfer = files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
+    const result = await this.run({ engine, mode: "fast", stem, entry: mainFile, files, dirs, carry: carried.map((f) => ({ ...f })) }, transfer);
+    const known = new Set(handles.map((h) => h.path));
+    const found = localize(parseLog(result.log), result.projectDir, known);
+    return [...hints(found), ...found];
+  }
+
   async build(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, requested: Mode, file: string | null): Promise<BuildOutcome> {
     const started = performance.now();
     this.cancelled = false;

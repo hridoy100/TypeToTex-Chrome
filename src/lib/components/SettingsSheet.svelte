@@ -5,12 +5,63 @@
   import { editorThemes, TYPETOTEX_THEME } from "../editor/themes";
   import ThemeSwatch from "./ThemeSwatch.svelte";
   import { COMPILE_MODES, type CompileMode } from "../compileModes";
+  import type { AiProvider, AiSettings } from "../api";
+  import { BROWSER_MODELS, allowServer, deleteBrowserModel, pickModel, type Readiness } from "../ai/models";
 
   let { open = $bindable(false), onTexSetup }: { open?: boolean; onTexSetup: () => void } = $props();
 
   function texFiles(entries: Entry[], out: string[] = []): string[] {
     for (const e of entries) e.children ? texFiles(e.children, out) : e.name.endsWith(".tex") && out.push(e.path);
     return out;
+  }
+
+  const providers: Array<[AiProvider, string]> = [
+    ["auto", "Automatic"],
+    ["chrome", "Chrome's built-in model"],
+    ["webllm", "A model in the browser (WebGPU)"],
+    ["server", "A model server on this computer"],
+    ["off", "Off"],
+  ];
+
+  const ai = $derived(app.settings.ai);
+  const setAi = (patch: Partial<AiSettings>) => app.updateSettings({ ai: { ...app.settings.ai, ...patch } });
+
+  // What the chosen model needs before AI Fix can use it.
+  let status = $state<{ name: string; r: Readiness } | null>(null);
+  let statusSeq = 0;
+  async function refreshStatus() {
+    const seq = ++statusSeq;
+    status = null;
+    const model = await pickModel($state.snapshot(app.settings.ai)).catch(() => null);
+    if (!model) return;
+    const r = await model.readiness().catch((e): Readiness => ({ state: "unavailable", reason: String(e) }));
+    if (seq === statusSeq) status = { name: model.name, r };
+  }
+  $effect(() => {
+    if (!open) return;
+    void [ai.provider, ai.model, ai.serverUrl, ai.serverModel];
+    refreshStatus();
+  });
+
+  function statusText(s: { name: string; r: Readiness }): string {
+    switch (s.r.state) {
+      case "ready": return `${s.name} is ready.`;
+      case "download": return `${s.name} will be downloaded (${s.r.size}) the first time you use AI Fix.`;
+      case "downloading": return `Chrome is downloading ${s.name}.`;
+      case "permission": return "TypeToTeX needs your permission to reach the server.";
+      case "unavailable": return s.r.reason;
+    }
+  }
+
+  async function removeModel() {
+    await deleteBrowserModel(ai.model).catch((e) => app.notify(String(e), "error"));
+    app.notify("The downloaded model was removed.");
+    refreshStatus();
+  }
+
+  async function allow() {
+    await allowServer(ai.serverUrl);
+    refreshStatus();
   }
 
   const engines: Array<[Engine | null, string]> = [
@@ -94,6 +145,42 @@
     <button class="btn" onclick={() => { open = false; onTexSetup(); }}>About the built-in TeX…</button>
   </div>
 
+  <h3>AI assistant</h3>
+  <label class="row">
+    <span>Model for AI Fix<small>Runs on your computer: the document isn't sent anywhere.</small></span>
+    <select value={ai.provider} onchange={(e) => setAi({ provider: e.currentTarget.value as AiProvider })}>
+      {#each providers as [value, label] (value)}<option {value}>{label}</option>{/each}
+    </select>
+  </label>
+  {#if ai.provider === "auto" || ai.provider === "webllm"}
+    <label class="row">
+      <span>Model in the browser<small>{ai.provider === "auto" ? "Used when Chrome has no built-in model. " : ""}{BROWSER_MODELS.find((m) => m.id === ai.model)?.note ?? ""}</small></span>
+      <select value={ai.model} onchange={(e) => setAi({ model: e.currentTarget.value })}>
+        {#each BROWSER_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
+      </select>
+    </label>
+  {/if}
+  {#if ai.provider === "server"}
+    <label class="row">
+      <span>Server address<small>OpenAI-compatible, such as Ollama or LM Studio, on localhost.</small></span>
+      <input type="text" value={ai.serverUrl} spellcheck="false" onchange={(e) => setAi({ serverUrl: e.currentTarget.value.trim() })} />
+    </label>
+    <label class="row">
+      <span>Model name</span>
+      <input type="text" value={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverModel: e.currentTarget.value.trim() })} />
+    </label>
+  {/if}
+  {#if ai.provider !== "off"}
+    <div class="row">
+      <span>Status<small>{status ? statusText(status) : "Checking…"}</small></span>
+      <div class="stepper">
+        {#if status?.r.state === "permission"}<button class="btn" onclick={allow}>Allow access</button>{/if}
+        {#if status?.r.state === "ready" && status.name === BROWSER_MODELS.find((m) => m.id === ai.model)?.name}<button class="btn" onclick={removeModel}>Delete download</button>{/if}
+        <button class="btn" onclick={refreshStatus}>Check again</button>
+      </div>
+    </div>
+  {/if}
+
   <h3>About</h3>
   <div class="row">
     <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
@@ -114,6 +201,7 @@
   .seg button.on { background: var(--accent); color: white; }
   .stepper { display: flex; align-items: center; gap: 4px; }
   .stepper span { width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+  input[type="text"] { font: 12.5px var(--font-mono); color: var(--ink); background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; width: 240px; }
   select { font: inherit; color: var(--ink); background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 280px; }
   input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
   .note { font-size: 12px; color: var(--ink-faint); margin: 2px 0 8px; }

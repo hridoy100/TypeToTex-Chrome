@@ -28,6 +28,7 @@ https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 - **Your folders, your files.** Open any folder on your computer as a project; the browser asks for permission once. The PDF and build files go into a hidden `.typetotex` folder inside it.
 - **Jump between source and PDF.** Double-click the PDF to land on the source line; Ctrl+Alt+J shows the current line in the PDF.
 - **Readable errors.** Problems are listed under the editor in plain words; click one to go to the line.
+- **AI Fix for compile errors.** Click **AI Fix** next to an error. A small language model running on your computer proposes a change, and TeX checks it with a quick build before you see it. You review the change and apply it; Undo takes it back. See [AI Fix](#ai-fix).
 - **Compile modes.** Full (every pass and the bibliography), Fast (one pass), Draft (one pass, images as boxes), or Current file only.
 - **pdfLaTeX or XeLaTeX,** per project or with a `% !TeX program = xelatex` line.
 - **Helpful editor.** Autocomplete for commands, environments, your `\newcommand` macros, `\ref` labels and `\cite` keys; outline; find and replace; command palette (Ctrl+K); 16 colour schemes.
@@ -109,6 +110,25 @@ npm run build    # writes dist-extension/ and TypeToTeX-Extension.zip
 ```
 
 `npm test` runs the unit tests and `npm run check` the type checker. `npm run dev` serves the editor at http://localhost:5310; in a Chromium-based browser it uses real folders, and with `?demo` an in-memory sample project.
+
+## AI Fix
+
+AI Fix suggests a change for a compile error, and checks it before showing it to you:
+
+1. **Common errors are fixed by built-in rules:** a missing package (`\includegraphics` without graphicx, `align` without amsmath, and about 130 other commands and environments) gets a `\usepackage` line.
+2. **Other errors go to a language model**, with the error and the lines around it.
+3. **TeX checks the change.** The project is typeset once in memory with the change applied, and the change is labelled *Checked* only if the error is gone. If the model's first answer doesn't compile, it gets one more try. Nothing is written to your files until you click **Apply**.
+
+Choose the model in **Settings → AI assistant**. Your document stays on your computer with every option:
+
+| Option | What it uses | Notes |
+|---|---|---|
+| **Automatic** (default) | Chrome's built-in model if this computer has one, else a model in the browser | |
+| **Chrome's built-in model** | Gemini Nano, through Chrome's Prompt API | Needs Chrome 138 or later and a supported computer. Chrome downloads it once. |
+| **A model in the browser** | Qwen2.5 Coder 1.5B (about 900 MB) or 3B (about 1.7 GB), run on the GPU with [WebLLM](https://github.com/mlc-ai/web-llm) | Downloaded once, after you agree, and kept in the browser's cache; **Delete download** in Settings removes it. Needs WebGPU. |
+| **A model server on this computer** | Ollama, LM Studio or another OpenAI-compatible server on `localhost` | Chrome asks once for permission to reach it. For Ollama, allow the extension with `OLLAMA_ORIGINS=chrome-extension://*`. |
+
+In testing on real TeX errors (math outside `$…$`, mismatched environments, misspelled commands, extra table columns), Qwen2.5 Coder 1.5B in the browser fixed 7 of 9, taking 1–4 s each; Qwen2.5 Coder 7B through LM Studio fixed all 9. AI Fix works on errors that have a file and line. Errors such as "File ended while scanning…", which point at no line, aren't offered yet.
 
 ## Limits
 

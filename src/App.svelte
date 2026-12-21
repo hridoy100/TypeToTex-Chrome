@@ -30,6 +30,9 @@
   let texSetupOpen = $state(false);
   let newProjectOpen = $state(false);
   let settingsOpen = $state(false);
+  $effect(() => {
+    if (app.settingsAsk) settingsOpen = true;
+  });
 
   // Offer the setup guide as soon as a compile reports that TeX is missing.
   $effect(() => {

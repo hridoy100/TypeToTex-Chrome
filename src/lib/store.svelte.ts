@@ -1,5 +1,5 @@
 // App state shared by every component, using Svelte 5 runes.
-import { api, type GitHubStatus, type SyncReport, type BuildOutcome, type Engine, type Entry, type OpenedProject, type PdfSpot, type ProjectIndex, type Settings } from "./api";
+import { api, DEFAULT_AI, type GitHubStatus, type SyncReport, type BuildOutcome, type Engine, type Entry, type OpenedProject, type PdfSpot, type ProjectIndex, type Settings } from "./api";
 import { isEditable, isWithin, movedPath, viewKind } from "./paths";
 import { clampSplit, isLayout } from "./layout";
 import { effectiveMode, isCompileMode, type CompileMode } from "./compileModes";
@@ -17,7 +17,7 @@ class AppStore {
   active = $state<string | null>(null);
   openPaths = $state<string[]>([]);
   buffers = $state<Record<string, Buffer>>({});
-  settings = $state<Settings>({ recentProjects: [], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true });
+  settings = $state<Settings>({ recentProjects: [], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, ai: DEFAULT_AI });
   /** The document that gets compiled (the one with \documentclass). */
   mainFile = $state<string | null>(null);
   /** Engine chosen for this project; null follows % !TeX program, else pdfLaTeX. */
@@ -75,7 +75,7 @@ class AppStore {
     if (s) {
       const old = s as Settings & { quickCompile?: boolean };
       const compileMode = isCompileMode(s.compileMode) ? s.compileMode : old.quickCompile ? "draft" : "full";
-      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true };
+      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true, ai: { ...DEFAULT_AI, ...s.ai } };
     }
   }
 
@@ -342,6 +342,36 @@ class AppStore {
   setEngine(engine: Engine | null) {
     this.engine = engine;
     this.saveConfig();
+  }
+
+  /** The text of a file: the open buffer if there is one, else what's on disk. */
+  async textOf(path: string): Promise<string> {
+    return this.buffers[path]?.text ?? (await api.readFile(path));
+  }
+
+  /**
+   * Put new text into files from a tool such as AI Fix, then save and compile.
+   * Open editors take the change as an edit, so Undo brings the old text back.
+   */
+  async applyChanges(changes: Record<string, string>) {
+    for (const [path, text] of Object.entries(changes)) {
+      const b = this.buffers[path];
+      if (b) {
+        b.text = text;
+        this.diskReload = { path, seq: ++this.revealSeq };
+        await this.save(path);
+      } else {
+        await this.attempt(() => api.writeFile(path, text));
+      }
+    }
+    this.refreshIndex();
+    await this.compile();
+  }
+
+  /** Bumped to ask the app to show the Settings sheet. */
+  settingsAsk = $state(0);
+  openSettings() {
+    this.settingsAsk++;
   }
 
   async revealLine(path: string, line: number) {

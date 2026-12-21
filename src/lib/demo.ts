@@ -51,7 +51,7 @@ function buildTree(prefix = ""): Entry[] {
   return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 }
 
-let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true };
+let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, ai: { provider: "auto", model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", serverUrl: "http://localhost:11434/v1", serverModel: "qwen2.5-coder:7b" } };
 
 type Hook = (cmd: string, args: Record<string, any>, files: Map<string, string>) => Promise<unknown>;
 
@@ -133,6 +133,12 @@ export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promi
           { severity: "info", file: "main.tex", line: 13, message: "Overfull \\hbox (4.2pt too wide)" },
         ],
       });
+    }
+    case "check_fix": {
+      await new Promise((ok) => setTimeout(ok, 400));
+      const source = (a.overrides[a.mainFile] as string | undefined) ?? files.get(a.mainFile) ?? "";
+      const brokenLine = source.split("\n").findIndex((l) => l.includes("\\nosuch")) + 1;
+      return r(brokenLine > 0 ? [{ severity: "error", file: a.mainFile, line: brokenLine, message: "Undefined control sequence. (near \"\\nosuch\")" }] : []);
     }
     case "sync_to_pdf": return r({ page: 1, x: 140, y: a.file.includes("method") ? 342 : 258, width: 330, height: 14 });
     case "sync_to_source": return r({ file: a.y > 330 ? "chapters/method.tex" : "main.tex", line: a.y > 330 ? 2 : 12 });

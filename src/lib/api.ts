@@ -55,7 +55,12 @@ export interface Settings {
   split: number;
   /** In the dark theme: dark PDF pages (true) or white ones (false). */
   pdfDark: boolean;
+  /** The language model behind AI Fix. */
+  ai: AiSettings;
 }
+
+export { DEFAULT_AI, type AiProvider, type AiSettings } from "./ai/settings";
+import type { AiSettings } from "./ai/settings";
 
 export type Engine = "pdflatex" | "xelatex" | "lualatex";
 
@@ -141,6 +146,8 @@ export const api = {
   deleteEntry: (path: string) => call<void>("delete_entry", { path }),
   readBinary: async (path: string) => new Uint8Array(await call<ArrayBuffer>("read_binary", { path })),
   compile: (mainFile: string, engine: Engine | null = null, mode = "full", file: string | null = null) => call<BuildOutcome>("compile", { mainFile, engine, mode, file }),
+  /** Typeset once with files replaced in memory; nothing is written. Returns TeX's problems. */
+  checkFix: (mainFile: string, engine: Engine | null, overrides: Record<string, string>) => call<Diagnostic[]>("check_fix", { mainFile, engine, overrides }),
   cleanBuild: () => call<void>("clean_build"),
   importFiles: (sources: string[], destDir: string) => call<string[]>("import_files", { sources, destDir }),
   cancelCompile: () => call<void>("cancel_compile"),

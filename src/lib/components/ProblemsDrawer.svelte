@@ -2,6 +2,8 @@
   import Icon from "./Icon.svelte";
   import { app } from "../store.svelte";
   import type { Diagnostic } from "../api";
+  import AiFixPanel from "./AiFixPanel.svelte";
+  import { assistant } from "../ai/assistant.svelte";
 
   let open = $state(false);
   let showLog = $state(false);
@@ -52,12 +54,19 @@
         {:else if listed.length}
           <ul>
             {#each listed as d, i (i)}
+              {@const fix = assistant.stateOf(d)}
               <li>
-                <button class={d.severity} onclick={() => go(d)} disabled={!d.file || !d.line}>
-                  <span class="sev"></span>
-                  <span class="msg">{d.message}</span>
-                  {#if d.file}<span class="where">{d.file}{d.line ? `:${d.line}` : ""}</span>{/if}
-                </button>
+                <div class="item">
+                  <button class={d.severity} onclick={() => go(d)} disabled={!d.file || !d.line}>
+                    <span class="sev"></span>
+                    <span class="msg">{d.message}</span>
+                    {#if d.file}<span class="where">{d.file}{d.line ? `:${d.line}` : ""}</span>{/if}
+                  </button>
+                  {#if assistant.canFix(d) && !fix}
+                    <button class="ai" title="Find a fix with a language model on this computer, checked by compiling" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /> AI Fix</button>
+                  {/if}
+                </div>
+                {#if fix}<AiFixPanel {d} s={fix} />{/if}
               </li>
             {/each}
           </ul>
@@ -90,9 +99,13 @@
   .filters { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 6px; color: var(--ink-faint); font-size: 12px; }
   .filters label { display: flex; gap: 6px; align-items: center; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; }
-  li button:hover:not(:disabled) { background: var(--paper-sunk); }
-  li button:disabled { cursor: default; }
+  .item { display: flex; align-items: center; gap: 4px; }
+  .item > button:first-child { flex: 1; min-width: 0; }
+  .ai { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 8px; border-radius: 6px; color: var(--accent); }
+  .ai:hover { background: var(--accent-soft); }
+  .item > button:first-child { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; }
+  .item > button:first-child:hover:not(:disabled) { background: var(--paper-sunk); }
+  .item > button:first-child:disabled { cursor: default; }
   .sev { width: 8px; height: 8px; border-radius: 2px; flex: none; transform: translateY(-1px); }
   .error .sev { background: var(--danger); }
   .warning .sev { background: #ca8a04; }

@@ -2,6 +2,7 @@
 // desktop app's Rust side did: files through the File System Access API,
 // builds through TeX compiled to WebAssembly, settings in chrome.storage.
 import type { BuildOutcome, Engine, OpenedProject, ProjectConfig, Settings, ToolchainStatus } from "../api";
+import { DEFAULT_AI } from "../ai/settings";
 import { Compiler, OUT_DIR } from "./compiler";
 import { ensurePermission, Workspace } from "./fs";
 import { parseRoot, recall, remember, take } from "./handles";
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layout: "side",
   split: 0.5,
   pdfDark: true,
+  ai: DEFAULT_AI,
 };
 
 // ---- Settings ---------------------------------------------------------
@@ -34,7 +36,8 @@ const chromeStorage = (): Storage | undefined => (globalThis as { chrome?: { sto
 async function loadSettings(): Promise<Settings> {
   const store = chromeStorage();
   const raw = store ? (await store.get("settings")).settings : JSON.parse(localStorage.getItem("typetotex.settings") ?? "null");
-  return { ...DEFAULT_SETTINGS, ...((raw as Partial<Settings>) ?? {}) };
+  const saved = (raw as Partial<Settings>) ?? {};
+  return { ...DEFAULT_SETTINGS, ...saved, ai: { ...DEFAULT_AI, ...saved.ai } };
 }
 
 async function saveSettings(settings: Settings) {
@@ -191,6 +194,7 @@ async function dispatch(cmd: string, a: Args): Promise<unknown> {
     case "import_files": return ws().importHandles(take(a.sources), a.destDir);
 
     case "compile": return compiler.build(ws(), current!.root, a.mainFile, a.engine as Engine | null, (a.mode ?? "full") as BuildOutcome["mode"], a.file ?? null);
+    case "check_fix": return compiler.check(ws(), current!.root, a.mainFile, a.engine as Engine | null, a.overrides);
     case "cancel_compile": return compiler.cancel();
     case "clean_build": {
       compiler.forget(current!.root);
