@@ -1,12 +1,12 @@
 <p align="center">
-  <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases/latest/download/TypeToTeX-Chrome.zip"><img src="docs/download/chrome.svg" alt="Download TypeToTeX for Chrome (extension)" width="420"></a>
+  <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Chrome.zip"><img src="docs/download/chrome.svg" alt="Download TypeToTeX for Chrome (extension)" width="420"></a>
 </p>
 
-<p align="center"><sub>Free for non-commercial use · No account · Works offline · <a href="#install">Install steps</a> · <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases/latest">Release notes</a></sub></p>
+<p align="center"><sub>Free for non-commercial use · No account · Works offline · <a href="#install">Install steps</a> · <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest">Release notes</a></sub></p>
 
 <p align="center">
-  <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases/latest"><img src="https://img.shields.io/github/v/release/hridoy100/TypeToTex-Chrome?style=for-the-badge&color=6D28D9&label=Release" alt="Latest release"></a>
-  <a href="https://github.com/hridoy100/TypeToTex-Chrome/releases"><img src="https://img.shields.io/github/downloads/hridoy100/TypeToTex-Chrome/total?style=for-the-badge&color=047857&label=Downloads" alt="Total downloads"></a>
+  <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest"><img src="https://img.shields.io/github/v/release/hridoy100/TypeToTex-Web-Extension?style=for-the-badge&color=6D28D9&label=Release" alt="Latest release"></a>
+  <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases"><img src="https://img.shields.io/github/downloads/hridoy100/TypeToTex-Web-Extension/total?style=for-the-badge&color=047857&label=Downloads" alt="Total downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-0369A1?style=for-the-badge" alt="PolyForm Noncommercial license"></a>
 </p>
 
@@ -19,6 +19,12 @@ This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/Type
 ![TypeToTeX: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor.jpg)
 
 ## See it in action
+
+**On Overleaf:** a project that times out on the free plan, compiled in the browser with one click; then zoom, the layout, the engine and double-click to jump to the source.
+
+https://github.com/user-attachments/assets/7d2ac5be-bf20-4384-b8d0-7484f92d6066
+
+**The editor:**
 
 https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
 
@@ -38,10 +44,16 @@ https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
 
 Overleaf's free plan stops a compile after 10 seconds. With TypeToTeX installed, every Overleaf project gets a **TypeToTeX** button next to **Recompile**. It turns red when Overleaf times out. Click it, and TypeToTeX compiles the project in your browser, with no time limit, and shows the PDF on top of Overleaf's PDF pane. You keep editing in Overleaf, with your collaborators, as usual.
 
-- **Recompile** in the TypeToTeX panel fetches the latest version of the project and builds it again; **Close** brings Overleaf's own PDF back.
-- The project is fetched the way Overleaf's own *Download as source (.zip)* does, with your Overleaf sign-in, and compiled on your computer. Nothing is sent anywhere else.
+The panel is built to feel like part of Overleaf:
+
+- **Its controls sit in Overleaf's toolbar row**, beside Overleaf's own buttons: the main file, the engine, **Recompile**, download, zoom and close (✕ brings Overleaf's own PDF back). In a narrow pane they take a second row.
+- **Zoom like Overleaf's**: fit to width or to the page, 50% to 400%, the − and + buttons, Ctrl/⌘ + scroll or a trackpad pinch (zooming at the pointer), and Ctrl/⌘ +, − and 0. Your choice is remembered.
+- **Double-click the PDF to jump to the source**: Overleaf's editor opens the file the text came from, even one brought in with `\input`, and highlights the line. Text in the PDF is selectable, so you can copy from it too.
+- **Errors and warnings in a drawer at the bottom**, with the build time and the counts, red when there are errors. Click one to go to its line in the editor; click the drawer's bar to minimize it.
+- **It follows Overleaf's layout**: drag the pane divider and the panel moves with it; hide the PDF and it hides too, and comes back when you show the PDF again, without rebuilding.
+- **Recompile** fetches the latest version of the project and builds it again, reusing what it can from the last build.
+- The project is fetched the way Overleaf's own *Download as source (.zip)* does, with your Overleaf sign-in, and compiled on your computer. Nothing is sent anywhere else. Closing the panel frees its memory: the PDF and the project at once, the engine after two minutes.
 - TypeToTeX picks the main file (Overleaf's default `main.tex` first) and the engine (XeLaTeX when the document loads `fontspec`); change either in the panel, and it's remembered for the project.
-- **Download PDF** saves what TypeToTeX built.
 - It works with the same packages as the editor (see Limits): a project that needs biber, `minted` or a package that isn't bundled won't build here yet.
 
 TypeToTeX isn't made by or affiliated with Overleaf.
@@ -87,7 +99,7 @@ The other two columns go only by what each extension's own page says; "not state
 
 ## Install
 
-1. Download [TypeToTeX-Chrome.zip](https://github.com/hridoy100/TypeToTex-Chrome/releases/latest/download/TypeToTeX-Chrome.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Chrome/releases).
+1. Download [TypeToTeX-Chrome.zip](https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Chrome.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Web-Extension/releases).
 2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**.
 3. Pick the unzipped folder (the one with `manifest.json`).
 4. Click the TypeToTeX button in the toolbar.
