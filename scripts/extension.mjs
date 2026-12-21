@@ -1,4 +1,4 @@
-// Turns the web build in dist-extension/ into a Chrome extension: adds the
+// Turns the web build in dist-extension/ into a browser extension: adds the
 // manifest (with the app's version), the background script, icons and the
 // TeX engine from vendor/busytex, then zips it.
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,8 +21,8 @@ for (const f of [...FILES, EXTRA_PACK]) cpSync(`vendor/busytex/${f}`, `${out}/bu
 cpSync("vendor-notices/BUSYTEX-LICENSE.txt", `${out}/busytex/LICENSE.txt`);
 
 try {
-  execFileSync("zip", ["-qr", "../TypeToTeX-Chrome.zip", "."], { cwd: out });
-  console.log(`Built ${out}/ and TypeToTeX-Chrome.zip (version ${version})`);
+  execFileSync("zip", ["-qr", "../TypeToTeX-Extension.zip", "."], { cwd: out });
+  console.log(`Built ${out}/ and TypeToTeX-Extension.zip (version ${version})`);
 } catch {
   console.log(`Built ${out}/ (version ${version}); zip not available, so no .zip`);
 }

@@ -1,11 +1,11 @@
 name: Release
 
-# Builds the extension and publishes it as TypeToTeX-Chrome.zip.
+# Builds the extension and publishes it as TypeToTeX-Extension.zip.
 #
 # On a push to main (or a v* tag, or a manual run): if there is no published
 # release yet for the version in package.json, builds and publishes one as
 # v<version>. The file name stays the same across versions, so the README
-# download link (releases/latest/download/TypeToTeX-Chrome.zip) always works.
+# download link (releases/latest/download/TypeToTeX-Extension.zip) always works.
 # To ship a new version, bump "version" in package.json, run `npm run buttons`,
 # and merge.
 on:
@@ -58,11 +58,11 @@ jobs:
           TAG: ${{ steps.v.outputs.tag }}
         run: |
           set -euo pipefail
-          test -f TypeToTeX-Chrome.zip
+          test -f TypeToTeX-Extension.zip
           # Replace a leftover draft for this tag, if any.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
           fi
-          gh release create "$TAG" TypeToTeX-Chrome.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "TypeToTeX for Chrome $TAG" \
-            --notes "Download TypeToTeX-Chrome.zip below and unzip it. In chrome://extensions turn on Developer mode, choose Load unpacked, and pick the unzipped folder. Works in Chrome, Edge and Brave 122 or later; see the README for details."
+          gh release create "$TAG" TypeToTeX-Extension.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "TypeToTeX $TAG" \
+            --notes "Download TypeToTeX-Extension.zip below and unzip it. Open your browser's extensions page (chrome://extensions, edge://extensions or brave://extensions), turn on Developer mode, choose Load unpacked, and pick the unzipped folder. Works in Chrome, Edge, Brave and other Chromium-based browsers, version 122 or later; see the README for details."

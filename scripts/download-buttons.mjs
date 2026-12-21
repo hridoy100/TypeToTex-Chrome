@@ -1,14 +1,14 @@
-// Writes the README download button (docs/download/chrome.svg) for the version in package.json.
-// Run with `npm run buttons` after bumping the version. Chrome mark from Simple Icons (CC0).
+// Writes the README download button (docs/download/extension.svg) for the version in package.json.
+// Run with `npm run buttons` after bumping the version.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version;
 const out = new URL("../docs/download/", import.meta.url);
 mkdirSync(out, { recursive: true });
 
-const chrome = `<path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/>`;
+const globe = `<g fill="none" stroke="#FFFFFF" stroke-width="2"><circle cx="12" cy="12" r="10.5"/><path d="M1.5 12h21M12 1.5c3 3.2 4.5 6.7 4.5 10.5S15 19.3 12 22.5C9 19.3 7.5 15.8 7.5 12S9 4.7 12 1.5z"/></g>`;
 
-const buttons = [{ file: "chrome", from: "#EF4444", to: "#991B1B", icon: chrome, os: "Chrome", note: "Extension" }];
+const buttons = [{ file: "extension", from: "#EF4444", to: "#991B1B", icon: globe, os: "Browser", note: "Extension" }];
 
 const W = 660, H = 72, PAD = 7; // PAD: transparent space so stacked buttons do not touch
 const font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif";

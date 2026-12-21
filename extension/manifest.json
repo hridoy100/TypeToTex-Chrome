@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TypeToTeX",
   "version": "0.0.0",
-  "description": "Write LaTeX and see the PDF, or compile Overleaf projects that time out. TeX runs in your browser: offline, nothing uploaded.",
+  "description": "Write LaTeX and see the PDF, or compile your Overleaf projects locally. TeX runs in your browser: offline, nothing uploaded.",
   "minimum_chrome_version": "122",
   "permissions": [
     "storage",

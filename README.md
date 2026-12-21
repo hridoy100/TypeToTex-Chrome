@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Chrome.zip"><img src="docs/download/chrome.svg" alt="Download TypeToTeX for Chrome (extension)" width="420"></a>
+  <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip"><img src="docs/download/extension.svg" alt="Download TypeToTeX for Browser (extension)" width="420"></a>
 </p>
 
 <p align="center"><sub>Free for non-commercial use · No account · Works offline · <a href="#install">Install steps</a> · <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest">Release notes</a></sub></p>
@@ -20,12 +20,6 @@ This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy10
 
 ## See it in action
 
-**On Overleaf:** a project that times out on the free plan, compiled in the browser with one click; then zoom, the layout, the engine and double-click to jump to the source.
-
-https://github.com/user-attachments/assets/7d2ac5be-bf20-4384-b8d0-7484f92d6066
-
-**The editor:**
-
 https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
 
 ## What it does
@@ -40,23 +34,23 @@ https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
 - **Templates** for an article, a thesis and slides.
 - Files changed outside the editor show up by themselves; drag files or folders onto the file tree to copy them in.
 
-## On Overleaf: compile what times out
+## In online LaTeX editors: compile in your browser
 
-Overleaf's free plan stops a compile after 10 seconds. With TypeToTeX installed, every Overleaf project gets a **TypeToTeX** button next to **Recompile**. It turns red when Overleaf times out. Click it, and TypeToTeX compiles the project in your browser, with no time limit, and shows the PDF on top of Overleaf's PDF pane. You keep editing in Overleaf, with your collaborators, as usual.
+With TypeToTeX installed, projects in a supported online LaTeX editor get a **TypeToTeX** button next to **Recompile**. Click it, and TypeToTeX compiles the project on your own computer, in your browser, and shows the PDF on top of the editor's PDF pane. That helps with large projects that don't finish compiling online: when that happens, the button reads **Compile with TypeToTeX**. You keep editing online, with your collaborators, as usual.
 
-The panel is built to feel like part of Overleaf:
+The panel is built to feel like part of the editor:
 
-- **Its controls sit in Overleaf's toolbar row**, beside Overleaf's own buttons: the main file, the engine, **Recompile**, download, zoom and close (✕ brings Overleaf's own PDF back). In a narrow pane they take a second row.
-- **Zoom like Overleaf's**: fit to width or to the page, 50% to 400%, the − and + buttons, Ctrl/⌘ + scroll or a trackpad pinch (zooming at the pointer), and Ctrl/⌘ +, − and 0. Your choice is remembered.
-- **Double-click the PDF to jump to the source**: Overleaf's editor opens the file the text came from, even one brought in with `\input`, and highlights the line. Text in the PDF is selectable, so you can copy from it too.
+- **Its controls sit in the editor's toolbar row**, beside the editor's own buttons: the main file, the engine, **Recompile**, download, zoom and close (✕ brings the editor's own PDF back). In a narrow pane they take a second row.
+- **Familiar zoom**: fit to width or to the page, 50% to 400%, the − and + buttons, Ctrl/⌘ + scroll or a trackpad pinch (zooming at the pointer), and Ctrl/⌘ +, − and 0. Your choice is remembered.
+- **Double-click the PDF to jump to the source**: the editor opens the file the text came from, even one brought in with `\input`, and highlights the line. Text in the PDF is selectable, so you can copy from it too.
 - **Errors and warnings in a drawer at the bottom**, with the build time and the counts, red when there are errors. Click one to go to its line in the editor; click the drawer's bar to minimize it.
-- **It follows Overleaf's layout**: drag the pane divider and the panel moves with it; hide the PDF and it hides too, and comes back when you show the PDF again, without rebuilding.
+- **It follows the editor's layout**: drag the pane divider and the panel moves with it; hide the PDF and it hides too, and comes back when you show the PDF again, without rebuilding.
 - **Recompile** fetches the latest version of the project and builds it again, reusing what it can from the last build.
-- The project is fetched the way Overleaf's own *Download as source (.zip)* does, with your Overleaf sign-in, and compiled on your computer. Nothing is sent anywhere else. Closing the panel frees its memory: the PDF and the project at once, the engine after two minutes.
-- TypeToTeX picks the main file (Overleaf's default `main.tex` first) and the engine (XeLaTeX when the document loads `fontspec`); change either in the panel, and it's remembered for the project.
+- The project is fetched the way the editor's own *Download as source (.zip)* does, with your own sign-in, and compiled on your computer. Nothing is sent anywhere else. Closing the panel frees its memory: the PDF and the project at once, the engine after two minutes.
+- TypeToTeX picks the main file (`main.tex` first) and the engine (XeLaTeX when the document loads `fontspec`); change either in the panel, and it's remembered for the project.
 - It works with the same packages as the editor (see Limits): a project that needs biber, `minted` or a package that isn't bundled won't build here yet.
 
-TypeToTeX isn't made by or affiliated with Overleaf.
+TypeToTeX is an independent project, not made by or affiliated with any online LaTeX editor. Using it with an online editor is subject to that editor's terms.
 
 ## Screenshots
 
@@ -99,7 +93,7 @@ The other two columns go only by what each extension's own page says; "not state
 
 ## Install
 
-1. Download [TypeToTeX-Chrome.zip](https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Chrome.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Web-Extension/releases).
+1. Download [TypeToTeX-Extension.zip](https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Web-Extension/releases).
 2. Open your browser's extensions page (`chrome://extensions`, `edge://extensions` or `brave://extensions`), turn on **Developer mode**, and choose **Load unpacked**.
 3. Pick the unzipped folder (the one with `manifest.json`).
 4. Click the TypeToTeX button in the toolbar.
@@ -111,7 +105,7 @@ It works in Chrome, Edge, Brave and other Chromium-based browsers, version 122 o
 ```bash
 npm ci
 npm run assets   # downloads the TeX engine (~170 MB) into vendor/, checked against scripts/busytex.sha256
-npm run build    # writes dist-extension/ and TypeToTeX-Chrome.zip
+npm run build    # writes dist-extension/ and TypeToTeX-Extension.zip
 ```
 
 `npm test` runs the unit tests and `npm run check` the type checker. `npm run dev` serves the editor at http://localhost:5310; in a Chromium-based browser it uses real folders, and with `?demo` an in-memory sample project.

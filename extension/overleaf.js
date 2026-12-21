@@ -1,5 +1,5 @@
 // TypeToTeX on Overleaf: a "TypeToTeX" button next to Recompile compiles the
-// project in this browser, with no time limit, and shows the PDF on top of
+// project in this browser and shows the PDF on top of
 // Overleaf's PDF pane. The project is fetched the way Overleaf's own
 // "Download as source (.zip)" menu item does, with the person's own session;
 // nothing is sent anywhere else. Close puts Overleaf's own PDF back.
@@ -15,7 +15,7 @@
   const button = document.createElement("button");
   button.type = "button";
   button.innerHTML = `${logo}<span>TypeToTeX</span>`;
-  button.title = "Compile this project in your browser with TypeToTeX: no time limit, nothing uploaded";
+  button.title = "Compile this project in your browser with TypeToTeX. Nothing is uploaded.";
   const baseStyle =
     "display:inline-flex;align-items:center;gap:6px;height:28px;white-space:nowrap;flex:none;padding:0 10px;margin-left:8px;border-radius:14px;" +
     "border:1px solid #b91c1c;background:#fff;color:#7f1d1d;font:600 13px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;cursor:pointer;";
@@ -25,7 +25,7 @@
   let alerted = false;
   function styleButton() {
     button.style.cssText = baseStyle + (floating ? floatStyle : "") + (alerted ? alertStyle : "");
-    button.querySelector("span").textContent = alerted ? "Timed out? Try TypeToTeX" : "TypeToTeX";
+    button.querySelector("span").textContent = alerted ? "Compile with TypeToTeX" : "TypeToTeX";
   }
   styleButton();
   button.addEventListener("click", open);
