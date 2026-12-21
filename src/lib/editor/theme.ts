@@ -9,7 +9,8 @@ const v = (name: string, fallback: string) => `var(--ed-${name}, ${fallback})`;
 const bg = v("bg", "var(--paper-raised)");
 const fg = v("fg", "var(--ink)");
 const cursor = v("cursor", "var(--accent)");
-const selection = v("selection", "var(--accent-soft)");
+// Clearly stronger than the current line's tint, which is drawn from --accent-soft.
+const selection = v("selection", "color-mix(in srgb, var(--accent) 26%, transparent)");
 
 export const paperTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: bg, color: fg },
