@@ -15,7 +15,7 @@ const MAX_INDEX_BYTES = 2 * 1024 * 1024;
 
 export const DEFAULT_SETTINGS: Settings = {
   recentProjects: [],
-  theme: "system",
+  theme: "white",
   editorFontSize: 14,
   wordWrap: true,
   compileOnSave: true,
