@@ -11,8 +11,19 @@ import {
   type CompletionResult,
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
+import type { Text } from "@codemirror/state";
+import {
+  AXIS_OPTIONS,
+  PACKAGE_COMMANDS,
+  PACKAGE_ENVIRONMENTS,
+  TIKZ_OPTIONS,
+  libraryInsertion,
+  loadedPackages,
+  loadedTikzLibraries,
+  type OptionEntry,
+} from "./packageCompletion";
 
-export type CompletionKind = "command" | "environment" | "label" | "citation" | "file" | "image" | "bib" | "package" | "class";
+export type CompletionKind = "command" | "environment" | "label" | "citation" | "file" | "image" | "bib" | "package" | "class" | "tikz" | "axis";
 
 export interface Trigger {
   kind: CompletionKind;
@@ -51,6 +62,12 @@ export function findTrigger(before: string): Trigger | null {
   m = /\\documentclass(?:\[[^\]]*\])?\{([^{}]*)$/.exec(before);
   if (m) return { kind: "class", from: before.length - m[1].length, prefix: m[1] };
 
+  // Options in [...] after a pgfplots axis or \addplot, and after TikZ commands.
+  m = /(?:\\begin\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}|\\addplot\+?)\s*\[([^\[\]]*,)?\s*([^\[\],=]*)$/.exec(before);
+  if (m) return { kind: "axis", from: before.length - m[2].length, prefix: m[2] };
+  m = /(?:\\(?:node|draw|path|fill|filldraw|shade|shadedraw|clip|coordinate|matrix|begin\{(?:tikzpicture|scope)\})|(?:^|[^\\A-Za-z])(?:node|edge|pic)|(?<=\)\s*)to)[^\[\]{};]*\[([^\[\]]*,)?\s*([^\[\],=]*)$/.exec(before);
+  if (m) return { kind: "tikz", from: before.length - m[2].length, prefix: m[2] };
+
   m = /\\([A-Za-z]*)$/.exec(before);
   if (m) return { kind: "command", from: before.length - m[1].length - 1, prefix: m[1] };
 
@@ -58,7 +75,7 @@ export function findTrigger(before: string): Trigger | null {
 }
 
 /** Kinds whose list should pop up as soon as the opening brace (or a comma) is typed. */
-const OPENS_ON_BRACE: CompletionKind[] = ["environment", "label", "citation", "file", "image", "bib", "package", "class"];
+const OPENS_ON_BRACE: CompletionKind[] = ["environment", "label", "citation", "file", "image", "bib", "package", "class", "tikz", "axis"];
 
 // Commands with arguments insert a snippet with tab stops; ${} marks a stop.
 // The third field is a short description shown next to the name.
@@ -323,6 +340,58 @@ export interface ReferenceSource {
   environments?: () => string[];
   /** Every file path in the project, relative to its root. */
   files?: () => string[];
+  /** The text of the project's other open files, to see which packages they load. */
+  sources?: () => string[];
+}
+
+// Commands from a package, shown once the document loads it.
+const packageCommands = new Map<string, Completion[]>();
+function commandsOf(pkg: string): Completion[] {
+  let list = packageCommands.get(pkg);
+  if (!list) {
+    list = (PACKAGE_COMMANDS[pkg] ?? [])
+      .filter(([name]) => !builtInNames.has("\\" + name))
+      .map(([name, template, detail]) => ({ ...commandCompletion(name, template, detail ? `${detail} (${pkg})` : pkg), boost: 1 }));
+    packageCommands.set(pkg, list);
+  }
+  return list;
+}
+
+/** How often each command appears in a document: used ones come first. */
+const usage = new WeakMap<Text, Map<string, number>>();
+export function commandUsage(doc: Text): Map<string, number> {
+  let counts = usage.get(doc);
+  if (!counts) {
+    counts = new Map();
+    for (const m of doc.toString().matchAll(/\\([A-Za-z]+\*?)/g)) counts.set("\\" + m[1], (counts.get("\\" + m[1]) ?? 0) + 1);
+    usage.set(doc, counts);
+  }
+  return counts;
+}
+
+function rankByUse(options: Completion[], counts: Map<string, number>, typed: string): Completion[] {
+  return options.map((c) => {
+    // The word being typed counts once; don't let it rank itself.
+    const n = (counts.get(c.label) ?? 0) - (c.label === typed ? 1 : 0);
+    return n > 0 ? { ...c, boost: (c.boost ?? 0) + (n >= 5 ? 2 : 1) } : c;
+  });
+}
+
+/** A TikZ or pgfplots option; one from a library also loads the library if the document lacks it. */
+function optionCompletion([label, template, detail, library]: OptionEntry, loaded: Set<string>): Completion {
+  const apply = snippet(template);
+  const needs = library && !loaded.has(library);
+  return {
+    label,
+    detail: [detail, library && (needs ? `adds the ${library} library` : `${library} library`)].filter(Boolean).join(" · ") || undefined,
+    type: "property",
+    apply: (view, completion, from, to) => {
+      apply(view, completion, from, to);
+      if (!needs) return;
+      const at = libraryInsertion(view.state.doc.toString());
+      if (at !== null) view.dispatch({ changes: { from: at, insert: `\\usetikzlibrary{${library}}\n` }, userEvent: "input.complete" });
+    },
+  };
 }
 
 /** The user's own \newcommand macros, with a tab stop for each argument. */
@@ -358,15 +427,30 @@ export function latexCompletions(refs: ReferenceSource) {
     if (!trigger) return null;
     if (trigger.kind === "command" && !trigger.prefix && !ctx.explicit && !before.endsWith("\\")) return null;
     const from = line.from + trigger.from;
+    const sources = () => [ctx.state.doc.toString(), ...(refs.sources?.() ?? [])];
 
     switch (trigger.kind) {
-      case "command":
-        return { from, options: [...macroCompletions(refs.macros?.() ?? []), ...builtInCommands], validFor: /^\\[A-Za-z(*[\\{|]*$/ };
+      case "command": {
+        const packages = [...loadedPackages(sources())].flatMap(commandsOf);
+        const options = [...macroCompletions(refs.macros?.() ?? []), ...packages, ...builtInCommands];
+        return { from, options: rankByUse(options, commandUsage(ctx.state.doc), "\\" + trigger.prefix), validFor: /^\\[A-Za-z(*[\\{|]*$/ };
+      }
+      case "tikz":
+      case "axis": {
+        const loaded = loadedTikzLibraries(sources());
+        const list = trigger.kind === "tikz" ? TIKZ_OPTIONS : AXIS_OPTIONS;
+        return { from, options: list.map((o) => optionCompletion(o, loaded)), validFor: /^[^\[\],=]*$/ };
+      }
       case "environment": {
-        const own = (refs.environments?.() ?? []).filter((e) => !ENVIRONMENTS.includes(e));
+        const fromPackages = [...loadedPackages(sources())].flatMap((p) => PACKAGE_ENVIRONMENTS[p] ?? []).filter((e) => !ENVIRONMENTS.includes(e));
+        const own = (refs.environments?.() ?? []).filter((e) => !ENVIRONMENTS.includes(e) && !fromPackages.includes(e));
         return {
           from,
-          options: [...own.map((e) => ({ label: e, type: "type", detail: "yours", boost: 1 })), ...ENVIRONMENTS.map((e) => ({ label: e, type: "type" }))],
+          options: [
+            ...own.map((e) => ({ label: e, type: "type", detail: "yours", boost: 1 })),
+            ...fromPackages.map((e) => ({ label: e, type: "type", boost: 1 })),
+            ...ENVIRONMENTS.map((e) => ({ label: e, type: "type" })),
+          ],
           validFor: /^[A-Za-z*]*$/,
         };
       }
@@ -396,7 +480,7 @@ export const openOnBrace = EditorView.updateListener.of((u) => {
   const head = u.state.selection.main.head;
   // closeBrackets inserts "{}" and leaves the cursor between them, so look just before it.
   const typed = u.state.sliceDoc(head - 1, head);
-  if (typed !== "{" && typed !== ",") return;
+  if (typed !== "{" && typed !== "," && typed !== "[") return;
   const line = u.state.doc.lineAt(head);
   const trigger = findTrigger(line.text.slice(0, head - line.from));
   if (trigger && OPENS_ON_BRACE.includes(trigger.kind)) startCompletion(u.view);

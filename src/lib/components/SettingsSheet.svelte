@@ -228,6 +228,11 @@
   {/each}
 
   <label class="row">
+    <span>Suggest as you type<small>Grey text shows how a sentence might go on, from a model that's ready (nothing is downloaded for it). Tab accepts, Ctrl+→ takes one word, Esc dismisses, Alt+\ asks now.</small></span>
+    <input type="checkbox" checked={ai.suggestions} onchange={(e) => setAi({ suggestions: e.currentTarget.checked })} />
+  </label>
+
+  <label class="row">
     <span>Point out figures without a description<small>For readers using a screen reader. A Describe button drafts one, which you check before it goes in.</small></span>
     <input type="checkbox" checked={ai.figureNotes} onchange={(e) => setAi({ figureNotes: e.currentTarget.checked })} />
   </label>

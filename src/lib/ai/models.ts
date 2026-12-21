@@ -20,6 +20,8 @@ export interface ChatRequest {
   temperature?: number;
   /** Pictures to look at, as PNG or JPEG; only for a model that can see (pickVisionModel). */
   images?: Blob[];
+  /** Longest reply, in tokens; for short answers such as suggestions. */
+  maxTokens?: number;
   signal?: AbortSignal;
 }
 
@@ -122,6 +124,9 @@ let webllmModule: Promise<WebLlm> | null = null;
 const loadWebLlm = () => (webllmModule ??= import("@mlc-ai/web-llm"));
 
 let engine: { id: string; engine: Promise<import("@mlc-ai/web-llm").MLCEngine> } | null = null;
+let generating = 0;
+/** Whether the in-browser model is answering something (one request at a time). */
+export const webllmBusy = () => generating > 0;
 
 function webllmModel(model: string): Model {
   const info = BROWSER_MODELS.find((m) => m.id === model);
@@ -154,7 +159,7 @@ function webllmModel(model: string): Model {
     async prepare(progress) {
       await load(progress);
     },
-    async chat({ system, user, schema, images, temperature = 0.2, signal }) {
+    async chat({ system, user, schema, images, temperature = 0.2, maxTokens = 1024, signal }) {
       const e = await load(() => {});
       const content = images?.length
         ? [{ type: "text" as const, text: user }, ...(await Promise.all(images.map(dataUrl))).map((url) => ({ type: "image_url" as const, image_url: { url } }))]
@@ -162,6 +167,7 @@ function webllmModel(model: string): Model {
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
       const stop = () => e.interruptGenerate();
       signal?.addEventListener("abort", stop);
+      generating++;
       try {
         const reply = await e.chat.completions.create({
           // Vision models take no system message: it goes in front of the request instead.
@@ -169,12 +175,13 @@ function webllmModel(model: string): Model {
             ? [{ role: "user", content: Array.isArray(content) ? [{ type: "text" as const, text: `${system}\n\n${user}` }, ...content.slice(1)] : content }]
             : [{ role: "system", content: system }, { role: "user", content }],
           temperature,
-          max_tokens: 1024,
+          max_tokens: maxTokens,
           response_format: schema ? { type: "json_object", schema: JSON.stringify(schema) } : undefined,
         });
         if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
         return reply.choices[0]?.message?.content ?? "";
       } finally {
+        generating--;
         signal?.removeEventListener("abort", stop);
       }
     },
@@ -272,7 +279,7 @@ function serverModel(url: string, model: string): Model {
       }
     },
     async prepare() {},
-    async chat({ system, user, schema, images, temperature = 0.2, signal }) {
+    async chat({ system, user, schema, images, temperature = 0.2, maxTokens, signal }) {
       const content = images?.length
         ? [{ type: "text", text: user }, ...(await Promise.all(images.map(dataUrl))).map((url) => ({ type: "image_url", image_url: { url } }))]
         : user;
@@ -285,6 +292,7 @@ function serverModel(url: string, model: string): Model {
             model,
             temperature,
             stream: false,
+            ...(maxTokens ? { max_tokens: maxTokens } : {}),
             messages: [{ role: "system", content: system }, { role: "user", content }],
             ...(format ? { response_format: format } : {}),
           }),

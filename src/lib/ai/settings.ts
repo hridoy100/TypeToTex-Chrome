@@ -17,6 +17,8 @@ export interface AiSettings {
   serverVisionModel: string;
   /** List figures without a description for screen-reader users among the problems. */
   figureNotes: boolean;
+  /** Show AI suggestions as grey text while typing, with a model that's ready. */
+  suggestions: boolean;
 }
 
 export const DEFAULT_AI: AiSettings = {
@@ -27,4 +29,5 @@ export const DEFAULT_AI: AiSettings = {
   visionModel: "onnx-community/Qwen2.5-VL-3B-Instruct-ONNX",
   serverVisionModel: "",
   figureNotes: true,
+  suggestions: true,
 };

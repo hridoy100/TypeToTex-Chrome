@@ -8,6 +8,8 @@
   import { bracketMatching, indentOnInput } from "@codemirror/language";
   import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
   import { latexCompletions, openOnBrace } from "./completion";
+  import { ghostText } from "./ghost";
+  import { suggestText } from "../ai/suggest";
   import { multipleCursors } from "./multicursor";
   import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
   import { latex } from "./latex";
@@ -64,11 +66,16 @@
             macros: () => app.index.macros,
             environments: () => app.index.environments,
             files: () => app.filePaths(),
+            sources: () => Object.entries(app.buffers).filter(([p]) => p !== path && p.endsWith(".tex")).map(([, b]) => b.text),
           }),
         ],
         icons: false,
       }),
       openOnBrace,
+      ghostText({
+        enabled: () => app.settings.ai.suggestions && app.settings.ai.provider !== "off",
+        suggest: (ctx, signal) => suggestText(ctx, signal, $state.snapshot(app.settings.ai)),
+      }),
       latex,
       paperTheme,
       paperHighlight,
