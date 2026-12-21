@@ -10,11 +10,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-0369A1?style=for-the-badge" alt="PolyForm Noncommercial license"></a>
 </p>
 
-# TypeToTeX for Chrome
+# TypeToTeX for Browser
 
-**Write LaTeX in a Chrome tab and see the PDF beside it.** TeX runs inside the browser (TeX Live compiled to WebAssembly), so there is nothing else to install, nothing is uploaded, and it works offline.
+**Write LaTeX in a browser tab and see the PDF beside it.** TeX runs inside the browser (TeX Live compiled to WebAssembly), so there is nothing else to install, nothing is uploaded, and it works offline.
 
-This is the Chrome-only edition of [TypeToTeX](https://github.com/hridoy100/TypeToTeX): the same editor, with the desktop app's backend rebuilt for the browser.
+This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy100/TypeToTeX): the same editor, with the desktop app's backend rebuilt for the browser.
 
 ![TypeToTeX: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor.jpg)
 
@@ -31,7 +31,7 @@ https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
 ## What it does
 
 - **Source and PDF side by side.** Compile with Ctrl+Enter or on every save.
-- **Your folders, your files.** Open any folder on your computer as a project; Chrome asks for permission once. The PDF and build files go into a hidden `.typetotex` folder inside it.
+- **Your folders, your files.** Open any folder on your computer as a project; the browser asks for permission once. The PDF and build files go into a hidden `.typetotex` folder inside it.
 - **Jump between source and PDF.** Double-click the PDF to land on the source line; Ctrl+Alt+J shows the current line in the PDF.
 - **Readable errors.** Problems are listed under the editor in plain words; click one to go to the line.
 - **Compile modes.** Full (every pass and the bibliography), Fast (one pass), Draft (one pass, images as boxes), or Current file only.
@@ -81,11 +81,11 @@ Measured on a 19-page `acmart` survey with TikZ figures and a bibliography (pdfL
 
 The PDF comes out the same size, to the byte, before and after. XeLaTeX is two to three times slower than pdfLaTeX. The first build after opening the tab also loads the engine, which takes about 1.5 s.
 
-## Compared with other LaTeX extensions for Chrome
+## Compared with other LaTeX browser extensions
 
-| | TypeToTeX for Chrome | [LaTeX Editor](https://chromewebstore.google.com/detail/latex-editor/jjbmkdcafifjgaakgpbnhgpjngegpmap) | [GLaTeX](https://senior.ceng.metu.edu.tr/2020/glatex/) |
+| | TypeToTeX for Browser | [LaTeX Editor](https://chromewebstore.google.com/detail/latex-editor/jjbmkdcafifjgaakgpbnhgpjngegpmap) | [GLaTeX](https://senior.ceng.metu.edu.tr/2020/glatex/) |
 |---|---|---|---|
-| What it is | A LaTeX editor in a Chrome tab | A LaTeX editor in a Chrome tab | A Google Docs add-on with a companion Chrome extension |
+| What it is | A LaTeX editor in a browser tab | A LaTeX editor in a Chrome tab | A Google Docs add-on with a companion Chrome extension |
 | Engine | TeX Live 2023 (pdfLaTeX, XeLaTeX), WebAssembly | LaTeX.js, which handles basic LaTeX commands only | Not named |
 | Output | PDF | HTML preview; PDF through the browser's print dialog | PDF in a sidebar |
 | Where it compiles | In the tab, nothing uploaded | Not stated | On a server, or on your computer through a Python helper you install |
@@ -95,16 +95,16 @@ The PDF comes out the same size, to the byte, before and after. XeLaTeX is two t
 | Jump between source and PDF | Yes (SyncTeX) | Not stated | Yes ("TeX-PDF matching") |
 | Published compile times | Yes (above) | None | None |
 
-The other two columns go only by what each extension's own page says; "not stated" means the page doesn't say. Neither publishes compile times, so this compares features, not speed. Web apps that run TeX in WebAssembly (SwiftLaTeX-based editors, for example) aren't Chrome extensions and aren't listed.
+The other two columns go only by what each extension's own page says; "not stated" means the page doesn't say. Neither publishes compile times, so this compares features, not speed. Web apps that run TeX in WebAssembly (SwiftLaTeX-based editors, for example) aren't browser extensions and aren't listed.
 
 ## Install
 
 1. Download [TypeToTeX-Chrome.zip](https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Chrome.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Web-Extension/releases).
-2. Open `chrome://extensions`, turn on **Developer mode**, and choose **Load unpacked**.
+2. Open your browser's extensions page (`chrome://extensions`, `edge://extensions` or `brave://extensions`), turn on **Developer mode**, and choose **Load unpacked**.
 3. Pick the unzipped folder (the one with `manifest.json`).
 4. Click the TypeToTeX button in the toolbar.
 
-It works in Chrome, Edge and Brave version 122 or later. The extension is about 230 MB, most of it TeX Live.
+It works in Chrome, Edge, Brave and other Chromium-based browsers, version 122 or later. Firefox and Safari aren't supported yet. The extension is about 230 MB, most of it TeX Live.
 
 ## Build
 
@@ -114,7 +114,7 @@ npm run assets   # downloads the TeX engine (~170 MB) into vendor/, checked agai
 npm run build    # writes dist-extension/ and TypeToTeX-Chrome.zip
 ```
 
-`npm test` runs the unit tests and `npm run check` the type checker. `npm run dev` serves the editor at http://localhost:5310; in Chrome it uses real folders, and with `?demo` an in-memory sample project.
+`npm test` runs the unit tests and `npm run check` the type checker. `npm run dev` serves the editor at http://localhost:5310; in a Chromium-based browser it uses real folders, and with `?demo` an in-memory sample project.
 
 ## Limits
 
