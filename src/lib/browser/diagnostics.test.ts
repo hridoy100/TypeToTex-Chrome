@@ -119,3 +119,51 @@ Runaway argument?
     expect(locate([d], { "main.tex": source })).toEqual([d]);
   });
 });
+
+describe("a missing } reported at the end of the paragraph", () => {
+  // As BusyTeX's pdfTeX writes it for \includegraphics{fig/tsn-layer.png with no closing brace.
+  const log = String.raw`(./main.tex
+Runaway argument?
+{fig/tsn-layer.png \caption {\textbf {Where TSN works.} (a) TSN extends the data link layer.} \label {fig:tsn} \end {figure} \subsection {Runtime\ETC.
+./main.tex:25: Paragraph ended before \Gin@ii was complete.
+<to be read again> 
+                   \par 
+l.25 
+     
+I suspect you've forgotten a ` + "`}'" + String.raw`, causing me to apply this
+`;
+  const source = [
+    "\\begin{document}", // 1
+    "\\begin{figure}", // 2
+    "  \\includegraphics[width=0.5\\linewidth]{fig/tsn-layer.png}", // 3: an earlier, correct use
+    "\\end{figure}", // 4
+    "\\begin{figure}[!ht]", // 5
+    "  \\includegraphics[width=0.7\\linewidth]{fig/tsn-layer.png", // 6: the broken one
+    "  \\caption{\\textbf{Where TSN works.} (a) TSN extends", // 7
+    "    the data link layer.}",
+    "\\end{figure}", // 8
+    ...Array.from({ length: 15 }, () => "More text."), // 10-24
+    "", // 25: where TeX noticed
+    "\\begin{figure}", // 26
+    "  \\includegraphics{fig/tsn-layer.png}", // 27: a later use
+    "\\end{figure}",
+  ].join("\n");
+
+  it("names \\includegraphics, not its internal \\Gin@ii, and keeps where the argument began", () => {
+    const [d] = parseLog(log);
+    expect(d).toMatchObject({ file: "main.tex", line: 25 });
+    expect(d.message).toMatch(/^Paragraph ended before \\includegraphics was complete\. \(near "\{fig\/tsn-layer\.png/);
+  });
+
+  it("picks the use whose } is missing when the same file is used again before TeX noticed", () => {
+    const lines = source.split("\n");
+    lines[10] = "  \\includegraphics{fig/tsn-layer.png}"; // line 11: a correct use, swallowed by the runaway argument
+    const [d] = locate(parseLog(log), { "main.tex": lines.join("\n") });
+    expect(d).toMatchObject({ line: 6 });
+  });
+
+  it("moves the error to the line where the argument began, not an earlier or later use", () => {
+    const [d] = locate(parseLog(log), { "main.tex": source });
+    expect(d).toMatchObject({ file: "main.tex", line: 6 });
+  });
+});

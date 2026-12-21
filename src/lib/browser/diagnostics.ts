@@ -28,16 +28,22 @@ export function parseLog(log: string): Diagnostic[] {
 
     const fle = fileLineError(line);
     if (fle) {
-      runaway = null;
+      fle.message = userNames(fle.message);
       // Pull in "l.<n> <text>" context to help the reader see the culprit.
+      let near = false;
       for (const extra of lines.slice(i + 1, i + 1 + ERROR_CONTEXT + 3)) {
         if (extra.startsWith("l.")) {
           const sp = extra.indexOf(" ");
           const text = sp >= 0 ? extra.slice(sp + 1).trim() : "";
           if (text) fle.message = `${fle.message} (near "${text}")`;
+          near = !!text;
           break;
         }
       }
+      // "Paragraph ended before \includegraphics was complete" is reported at the blank line
+      // that ended the paragraph; the runaway text shows where the argument began (see locate).
+      if (runaway && !near && RUNAWAY_ERROR.test(fle.message)) fle.message += ` (near "${runaway}")`;
+      runaway = null;
       pushUnique(out, fle);
       continue;
     }
@@ -59,9 +65,9 @@ export function parseLog(log: string): Diagnostic[] {
           break;
         }
       }
-      let message = stripLatexError(line.slice(2).trim());
+      let message = userNames(stripLatexError(line.slice(2).trim()));
       // "File ended while scanning use of \textbf." names no line; the runaway text shows where it began.
-      if (runaway && lineNo === null && /ended while scanning use of|Paragraph ended before/.test(message)) message += ` (near "${runaway}")`;
+      if (runaway && lineNo === null && RUNAWAY_ERROR.test(message)) message += ` (near "${runaway}")`;
       runaway = null;
       pushUnique(out, { severity: "error", file: current(files), line: lineNo, message });
       continue;
@@ -75,6 +81,24 @@ export function parseLog(log: string): Diagnostic[] {
 
   // Stable sort keeps the log's order within each severity.
   return out.sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+}
+
+/** Errors TeX reports when an argument runs on because a } is missing. */
+const RUNAWAY_ERROR = /ended while scanning use of|Paragraph ended before/;
+
+/** LaTeX's internal names for commands people write, as TeX prints them in errors. */
+const USER_NAMES: Array<[RegExp, string]> = [
+  [/\\Gin@ii?\b/g, "\\includegraphics"],
+  [/\\@caption\b|\\caption@[A-Za-z@]*/g, "\\caption"],
+  [/\\@sect\b|\\@ssect\b/g, "\\section"],
+  [/\\@footnotetext\b|\\@xfootnote\b/g, "\\footnote"],
+  [/\\@begintheorem\b/g, "a theorem"],
+  [/\\@xdblarg\b/g, "a command's argument"],
+];
+
+function userNames(message: string): string {
+  for (const [re, name] of USER_NAMES) message = message.replace(re, name);
+  return message;
 }
 
 function stripLatexError(s: string): string {
@@ -201,7 +225,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 export function locate(diagnostics: Diagnostic[], sources: Record<string, string>): Diagnostic[] {
   return diagnostics.map((d) => {
-    if (d.line !== null || d.severity !== "error") return d;
+    if (d.severity !== "error") return d;
     const m = /use of (\\[A-Za-z@]+|\\.)\s*\.?\s*\(near "(.*)"\)$/.exec(d.message) ?? /before (\\[A-Za-z@]+) was complete\.?\s*\(near "(.*)"\)$/.exec(d.message);
     if (!m) return d;
     const [, cmd, text] = m;
@@ -209,13 +233,37 @@ export function locate(diagnostics: Diagnostic[], sources: Record<string, string
     const start = text.split(/\s\\|\\par\b/)[0].trim().slice(0, 40);
     if (!start) return d;
     const words = start.split(/\s+/).map(escapeRe).join("\\s+");
-    const re = new RegExp(`${escapeRe(cmd)}\\s*(?:\\[[^\\]]*\\]\\s*)?${words}`);
-    const files = Object.keys(sources).sort((a, b) => (a === d.file ? -1 : b === d.file ? 1 : 0));
     // The command followed by the text; else the text alone, which is where a later argument ran away (\frac{1}{2$).
-    for (const pattern of [re, new RegExp(words)]) {
+    const patterns = [new RegExp(`${escapeRe(cmd)}\\s*(?:\\[[^\\]]*\\]\\s*)?${words}`, "g"), new RegExp(words, "g")];
+    const lineAt = (source: string, index: number) => source.slice(0, index).split("\n").length;
+
+    if (d.line !== null && d.file && sources[d.file] !== undefined) {
+      // TeX gave the line where it noticed (the end of the paragraph or file). The argument began
+      // at a use before it: the one followed by most of what TeX swallowed, as the same file or
+      // text can appear more than once. TeX respaces what it prints, so spaces are ignored.
+      const source = sources[d.file];
+      const swallowed = text.slice(text.indexOf(start)).replace(/\\ETC\.?$/, "").replace(/\s+/g, "");
+      for (const pattern of patterns) {
+        let best: { line: number; score: number } | null = null;
+        for (const found of source.matchAll(pattern)) {
+          const line = lineAt(source, found.index ?? 0);
+          if (line > d.line) break;
+          const after = source.slice((found.index ?? 0) + found[0].indexOf(start.split(/\s+/)[0])).replace(/%[^\n]*/g, "").replace(/\s+/g, "");
+          let score = 0;
+          while (score < swallowed.length && after[score] === swallowed[score]) score++;
+          if (!best || score >= best.score) best = { line, score };
+        }
+        if (best) return { ...d, line: best.line };
+      }
+      return d;
+    }
+    if (d.line !== null) return d;
+    const files = Object.keys(sources).sort((a, b) => (a === d.file ? -1 : b === d.file ? 1 : 0));
+    for (const pattern of patterns) {
       for (const file of files) {
+        pattern.lastIndex = 0;
         const found = pattern.exec(sources[file]);
-        if (found) return { ...d, file, line: sources[file].slice(0, found.index).split("\n").length };
+        if (found) return { ...d, file, line: lineAt(sources[file], found.index) };
       }
     }
     return d;
