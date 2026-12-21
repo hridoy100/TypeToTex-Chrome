@@ -7,6 +7,7 @@
   import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
   import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from "pdfjs-dist";
   import Icon from "./Icon.svelte";
+  import { basename } from "../paths";
   import { app } from "../store.svelte";
 
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -31,6 +32,21 @@
   let loadSeq = 0;
 
   const dpr = () => window.devicePixelRatio || 1;
+
+  async function download() {
+    if (!app.pdf) return;
+    const name = basename(app.mainFile ?? "document").replace(/\.[^.]+$/, "") + ".pdf";
+    try {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([app.pdf.slice()], { type: "application/pdf" }));
+      link.download = name;
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      link.click();
+      app.sound("export");
+    } catch (e) {
+      app.notify(String(e), "error");
+    }
+  }
 
   function computeScale(): number {
     if (typeof fit === "number") return fit;
@@ -262,6 +278,7 @@
   <div class="tools">
     <span class="pages">{pageCount ? `${currentPage} / ${pageCount}` : ""}</span>
     <div class="zoom">
+      <button class="btn icon" title="Export PDF" aria-label="Export PDF" disabled={!app.pdf} onclick={download}><Icon name="download" /></button>
       <button class="btn" title="Zoom out" onclick={() => zoom(-0.1)}>−</button>
       <span class="pct">{Math.round(scale * 100)}%</span>
       <button class="btn" title="Zoom in" onclick={() => zoom(0.1)}>+</button>

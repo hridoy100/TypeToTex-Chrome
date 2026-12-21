@@ -99,6 +99,15 @@ export const KEYBOARDS: KeyboardProfile[] = [
     detail: "Recorded keys with a softer, deeper sound",
     samples: 12,
   },
+  { id: "q1", name: "Keychron Q1", detail: "Gateron Milky Yellow", samples: 12 },
+  { id: "aula", name: "AULA F75", detail: "Light, crisp taps", samples: 5 },
+  { id: "hhkb", name: "HHKB Professional Hybrid", detail: "45 g Topre switches", samples: 10 },
+  { id: "oil", name: "Gateron Oil King", detail: "Zuoya GMK67", samples: 8 },
+  { id: "blue", name: "Cherry MX Blue", detail: "Bright switch clicks", samples: 10 },
+  { id: "modelm", name: "IBM Model M", detail: "1986 buckling spring keyboard", samples: 10 },
+  { id: "silent", name: "Cherry MX Silent", detail: "Damped mechanical switches", samples: 9 },
+  { id: "mac", name: "MacBook Pro", detail: "2019 laptop keyboard", samples: 10 },
+  { id: "writer", name: "Typewriter (recorded)", detail: "Metal strikes and a carriage return", samples: 6 },
 ];
 
 export const DEFAULT_KEYBOARD = "clicky";

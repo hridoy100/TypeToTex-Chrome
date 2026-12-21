@@ -5,17 +5,22 @@
   import { editorThemes, TYPETOTEX_THEME } from "../editor/themes";
   import ThemeSwatch from "./ThemeSwatch.svelte";
   import { COMPILE_MODES, type CompileMode } from "../compileModes";
-  import { preview } from "../sounds";
-  import { KEYBOARDS, keyboardById } from "../keyboards";
-
-  const SOUNDS = [
-    { key: "soundTyping", sample: "typing", name: "Typing", detail: "The sound of a real keyboard as you type. Pick one below." },
-    { key: "soundSuccess", sample: "success", name: "Compile worked", detail: "A bright chime, and a brighter one when you fix your errors." },
-    { key: "soundError", sample: "error", name: "Compile errors", detail: "A gentle low tone, so you notice without looking." },
-    { key: "soundMilestones", sample: "milestone", name: "Word milestones", detail: "A sparkle and a cheer for every 100 words you write." },
-  ] as const;
+  import SoundSettings from "./SoundSettings.svelte";
 
   let { open = $bindable(false), onTexSetup }: { open?: boolean; onTexSetup: () => void } = $props();
+
+  const sections = ["General", "Sounds"] as const;
+  let section = $state<(typeof sections)[number]>("General");
+
+  function navigateTabs(e: KeyboardEvent) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const index = sections.indexOf(section);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? sections.length - 1
+      : (index + (e.key === "ArrowRight" ? 1 : -1) + sections.length) % sections.length;
+    section = sections[next];
+    document.getElementById(`settings-tab-${section}`)?.focus();
+  }
 
   function texFiles(entries: Entry[], out: string[] = []): string[] {
     for (const e of entries) e.children ? texFiles(e.children, out) : e.name.endsWith(".tex") && out.push(e.path);
@@ -31,111 +36,106 @@
 </script>
 
 <Sheet title="Settings" bind:open width={600}>
-  <h3>Appearance</h3>
-  <div class="row">
-    <span>Theme</span>
-    <div class="seg">
-      {#each [["system", "System"], ["white", "White"], ["light", "Paper"], ["dark", "Dark"]] as [value, label] (value)}
-        <button class:on={app.settings.theme === value} title={value === "light" ? "Warm off-white" : value === "system" ? "White or Dark, following your computer" : ""} onclick={() => app.updateSettings({ theme: value as "system" | "light" | "white" | "dark" })}>{label}</button>
+  {#snippet tabs()}
+    <div class="sections" role="tablist" aria-label="Settings">
+      {#each sections as name (name)}
+        <button role="tab" id="settings-tab-{name}" aria-controls="settings-panel-{name}"
+          aria-selected={section === name} tabindex={section === name ? 0 : -1}
+          onclick={() => section = name} onkeydown={navigateTabs}>{name}</button>
       {/each}
     </div>
-  </div>
-  <div class="row">
-    <span>PDF in the dark theme<small>Dark pages are easier on the eyes; white shows the document as it will print.</small></span>
-    <div class="seg">
-      <button class:on={app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: true })}>Dark</button>
-      <button class:on={!app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: false })}>White</button>
-    </div>
-  </div>
-  <div class="themes">
-    <span class="label">Editor colours</span>
-    <div class="grid">
-      <ThemeSwatch id={TYPETOTEX_THEME} name="TypeToTeX" selected={app.settings.editorTheme === TYPETOTEX_THEME} onpick={() => app.updateSettings({ editorTheme: TYPETOTEX_THEME })} />
-      {#each editorThemes as t (t.id)}
-        <ThemeSwatch id={t.id} name={t.name} colors={t.colors} selected={app.settings.editorTheme === t.id} onpick={() => app.updateSettings({ editorTheme: t.id })} />
-      {/each}
-    </div>
-  </div>
-  <div class="row">
-    <span>Editor text size</span>
-    <div class="stepper">
-      <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.max(10, app.settings.editorFontSize - 1) })}>−</button>
-      <span>{app.settings.editorFontSize}px</span>
-      <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.min(24, app.settings.editorFontSize + 1) })}>+</button>
-    </div>
-  </div>
-  <label class="row">
-    <span>Wrap long lines</span>
-    <input type="checkbox" checked={app.settings.wordWrap} onchange={(e) => app.updateSettings({ wordWrap: e.currentTarget.checked })} />
-  </label>
+  {/snippet}
 
-  <h3>Compiling</h3>
-  <label class="row">
-    <span>Compile when saving</span>
-    <input type="checkbox" checked={app.settings.compileOnSave} onchange={(e) => app.updateSettings({ compileOnSave: e.currentTarget.checked })} />
-  </label>
-
-  <label class="row">
-    <span>Compile mode <small>{COMPILE_MODES.find((m) => m.id === app.settings.compileMode)?.detail}</small></span>
-    <select value={app.settings.compileMode} onchange={(e) => app.updateSettings({ compileMode: e.currentTarget.value as CompileMode })}>
-      {#each COMPILE_MODES as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-    </select>
-  </label>
-
-  {#if app.project}
-    <label class="row">
-      <span>Main document</span>
-      <select value={app.mainFile ?? ""} onchange={(e) => app.setMainFile(e.currentTarget.value)}>
-        {#each texFiles(app.tree) as f (f)}<option value={f}>{f}</option>{/each}
-      </select>
-    </label>
-    <label class="row">
-      <span>Engine</span>
-      <select value={app.engine ?? ""} onchange={(e) => app.setEngine((e.currentTarget.value || null) as Engine | null)}>
-        {#each engines as [value, label] (label)}<option value={value ?? ""}>{label}</option>{/each}
-      </select>
-    </label>
-    <p class="note">Saved with this project. Automatic uses a <code>% !TeX program</code> comment if the document has one, otherwise pdfLaTeX.</p>
-  {/if}
-
-  <div class="row">
-    <span>TeX<small>TeX Live 2023 runs inside Chrome. Nothing is installed or uploaded.</small></span>
-    <button class="btn" onclick={() => { open = false; onTexSetup(); }}>About the built-in TeX…</button>
-  </div>
-
-  <h3>Sounds</h3>
-  {#each SOUNDS as snd (snd.key)}
+  <div role="tabpanel" id="settings-panel-General" aria-labelledby="settings-tab-General" hidden={section !== "General"}>
+    <h3>Appearance</h3>
     <div class="row">
-      <label class="lab" for={snd.key}>{snd.name}<small>{snd.detail}</small></label>
-      <span class="ctl">
-        <button class="btn ghost try" aria-label="Play the {snd.name.toLowerCase()} sound" title="Play it" onclick={() => preview(snd.sample)}>▶</button>
-        <input id={snd.key} type="checkbox" checked={app.settings[snd.key]} onchange={(e) => { app.updateSettings({ [snd.key]: e.currentTarget.checked }); if (e.currentTarget.checked) preview(snd.sample); }} />
-      </span>
-    </div>
-    {#if snd.key === "soundTyping"}
-      <div class="row sub">
-        <label class="lab" for="soundKeyboard">Keyboard<small>{keyboardById(app.settings.soundKeyboard).detail}</small></label>
-        <select id="soundKeyboard" value={app.settings.soundKeyboard}
-          onchange={(e) => { void app.updateSettings({ soundKeyboard: e.currentTarget.value }); preview("typing"); }}>
-          {#each KEYBOARDS as kb (kb.id)}<option value={kb.id}>{kb.name}</option>{/each}
-        </select>
+      <span>Theme</span>
+      <div class="seg">
+        {#each [["system", "System"], ["white", "White"], ["light", "Paper"], ["dark", "Dark"]] as [value, label] (value)}
+          <button class:on={app.settings.theme === value} title={value === "light" ? "Warm off-white" : value === "system" ? "White or Dark, following your computer" : ""} onclick={() => app.updateSettings({ theme: value as "system" | "light" | "white" | "dark" })}>{label}</button>
+        {/each}
       </div>
+    </div>
+    <div class="row">
+      <span>PDF in the dark theme<small>Dark pages are easier on the eyes; white shows the document as it will print.</small></span>
+      <div class="seg">
+        <button class:on={app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: true })}>Dark</button>
+        <button class:on={!app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: false })}>White</button>
+      </div>
+    </div>
+    <div class="themes">
+      <span class="label">Editor colours</span>
+      <div class="grid">
+        <ThemeSwatch id={TYPETOTEX_THEME} name="TypeToTeX" selected={app.settings.editorTheme === TYPETOTEX_THEME} onpick={() => app.updateSettings({ editorTheme: TYPETOTEX_THEME })} />
+        {#each editorThemes as t (t.id)}
+          <ThemeSwatch id={t.id} name={t.name} colors={t.colors} selected={app.settings.editorTheme === t.id} onpick={() => app.updateSettings({ editorTheme: t.id })} />
+        {/each}
+      </div>
+    </div>
+    <div class="row">
+      <span>Editor text size</span>
+      <div class="stepper">
+        <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.max(10, app.settings.editorFontSize - 1) })}>−</button>
+        <span>{app.settings.editorFontSize}px</span>
+        <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.min(24, app.settings.editorFontSize + 1) })}>+</button>
+      </div>
+    </div>
+    <label class="row">
+      <span>Wrap long lines</span>
+      <input type="checkbox" checked={app.settings.wordWrap} onchange={(e) => app.updateSettings({ wordWrap: e.currentTarget.checked })} />
+    </label>
+
+    <h3>Compiling</h3>
+    <label class="row">
+      <span>Compile when saving</span>
+      <input type="checkbox" checked={app.settings.compileOnSave} onchange={(e) => app.updateSettings({ compileOnSave: e.currentTarget.checked })} />
+    </label>
+
+    <label class="row">
+      <span>Compile mode <small>{COMPILE_MODES.find((m) => m.id === app.settings.compileMode)?.detail}</small></span>
+      <select value={app.settings.compileMode} onchange={(e) => app.updateSettings({ compileMode: e.currentTarget.value as CompileMode })}>
+        {#each COMPILE_MODES as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+      </select>
+    </label>
+
+    {#if app.project}
+      <label class="row">
+        <span>Main document</span>
+        <select value={app.mainFile ?? ""} onchange={(e) => app.setMainFile(e.currentTarget.value)}>
+          {#each texFiles(app.tree) as f (f)}<option value={f}>{f}</option>{/each}
+        </select>
+      </label>
+      <label class="row">
+        <span>Engine</span>
+        <select value={app.engine ?? ""} onchange={(e) => app.setEngine((e.currentTarget.value || null) as Engine | null)}>
+          {#each engines as [value, label] (label)}<option value={value ?? ""}>{label}</option>{/each}
+        </select>
+      </label>
+      <p class="note">Saved with this project. Automatic uses a <code>% !TeX program</code> comment if the document has one, otherwise pdfLaTeX.</p>
     {/if}
-  {/each}
-  <div class="row">
-    <label class="lab" for="soundVolume">Volume</label>
-    <input id="soundVolume" type="range" min="0" max="1" step="0.05" value={app.settings.soundVolume}
-      oninput={(e) => app.updateSettings({ soundVolume: +e.currentTarget.value })}
-      onchange={() => preview("success")} />
+
+    <div class="row">
+      <span>TeX<small>TeX Live 2023 runs inside Chrome. Nothing is installed or uploaded.</small></span>
+      <button class="btn" onclick={() => { open = false; onTexSetup(); }}>About the built-in TeX…</button>
+    </div>
+
+    <h3>About</h3>
+    <div class="row">
+      <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
+    </div>
   </div>
 
-  <h3>About</h3>
-  <div class="row">
-    <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
+  <div role="tabpanel" id="settings-panel-Sounds" aria-labelledby="settings-tab-Sounds" hidden={section !== "Sounds"}>
+    {#if section === "Sounds"}<SoundSettings />{/if}
   </div>
 </Sheet>
 
 <style>
+  .sections { display: flex; gap: 20px; border-bottom: 1px solid var(--rule); padding: 0 22px; }
+  .sections button { color: var(--ink-soft); padding: 6px 2px 9px; border-bottom: 2px solid transparent; font-weight: 500; }
+  .sections button:hover { color: var(--ink); }
+  .sections button[aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
+  [role="tabpanel"] { height: 100%; overflow-y: auto; padding: 16px 22px 22px; }
   h3 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); font-weight: 500; margin: 18px 0 4px; }
   h3:first-child { margin-top: 0; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--rule); }
@@ -151,13 +151,6 @@
   .stepper span { width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
   select { font: inherit; color: var(--ink); background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 280px; }
   input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
-  .row.sub { border-top: none; padding-top: 0; }
-  .row.sub .lab { padding-left: 14px; font-size: 13px; }
-  .lab { color: var(--ink-soft); flex: 1; cursor: pointer; }
-  .ctl { display: flex; align-items: center; gap: 10px; }
-  .try { font-size: 11px; padding: 3px 8px; color: var(--ink-faint); }
-  .try:hover { color: var(--accent); }
-  input[type="range"] { accent-color: var(--accent); width: 160px; }
   .note { font-size: 12px; color: var(--ink-faint); margin: 2px 0 8px; }
   .note code { font: 11px var(--font-mono); }
 </style>

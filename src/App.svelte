@@ -71,7 +71,7 @@
         })),
         { id: "refresh", title: "Refresh files", run: () => app.refreshTree() },
         { id: "save", title: "Save", hint: "Ctrl S", run: () => app.saveAndMaybeCompile() },
-        { id: "save-all", title: "Save all files", hint: "Ctrl ⇧ S", run: () => app.saveAll() },
+        { id: "save-all", title: "Save all files", hint: "Ctrl ⇧ S", run: () => app.saveAll(true) },
         { id: "sync", title: "Show this line in the PDF", hint: "Ctrl Alt J", run: () => app.syncToPdf() },
       );
       list.push(
@@ -226,7 +226,7 @@
       railOpen = !railOpen;
     } else if (e.key.toLowerCase() === "s") {
       e.preventDefault();
-      e.shiftKey ? app.saveAll() : app.saveAndMaybeCompile();
+      e.shiftKey ? app.saveAll(true) : app.saveAndMaybeCompile();
     } else if (e.key === "Enter") {
       e.preventDefault();
       app.compile(e.shiftKey ? "draft" : undefined);

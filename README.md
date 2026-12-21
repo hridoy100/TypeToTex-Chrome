@@ -32,7 +32,7 @@ https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 - **pdfLaTeX or XeLaTeX,** per project or with a `% !TeX program = xelatex` line.
 - **Helpful editor.** Autocomplete for commands, environments, your `\newcommand` macros, `\ref` labels and `\cite` keys; outline; find and replace; command palette (Ctrl+K); 16 colour schemes.
 - **Templates** for an article, a thesis and slides.
-- **Sounds, if you want them** (Settings › Sounds, all off to start): typing that sounds like a real keyboard (seven to choose from, two of them recorded), a chime when a compile works, a soft tone when it has errors, and a sparkle every 100 words. One volume slider covers them all.
+- **Sounds, if you want them** (Settings › Sounds). Preview 16 keyboards, choose compile tones and enable individual cues for editing, search, LaTeX, PDF export and word milestones. The original 100-word chime stays selected unless you choose Sparkle. All sounds start off and share one volume slider.
 - Files changed outside the editor show up by themselves; drag files or folders onto the file tree to copy them in.
 
 ## In online LaTeX editors: compile in your browser
@@ -125,4 +125,4 @@ The engine is [BusyTeX](https://github.com/busytex/busytex), TeX Live 2023 built
 
 ## Licence
 
-TypeToTeX is free for non-commercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). The bundled TeX engine and packages keep their own licences; see `busytex/LICENSE.txt` in the built extension. The recorded keyboard sounds are CC0 recordings from Freesound; see `sounds/typing/*/SOURCE.txt`.
+TypeToTeX is free for non-commercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). The bundled TeX engine and packages keep their own licences; see `busytex/LICENSE.txt` in the built extension. Recording credits and licenses are in `sounds/CREDITS.txt` and `sounds/typing/*/SOURCE.txt`.

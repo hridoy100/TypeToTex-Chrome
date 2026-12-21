@@ -3,7 +3,8 @@ import { api, type GitHubStatus, type SyncReport, type BuildOutcome, type Engine
 import { isEditable, isWithin, movedPath, viewKind } from "./paths";
 import { clampSplit, isLayout } from "./layout";
 import { effectiveMode, isCompileMode, type CompileMode } from "./compileModes";
-import { keySound, play, setKeyboard, setVolume, WordCounter } from "./sounds";
+import { enabled, loadSoundEvents, wordSound, type SoundEvent } from "./soundOptions";
+import { keySound, play, playEvent, setKeyboard, setVolume, WordCounter } from "./sounds";
 import { keyboardById } from "./keyboards";
 
 interface Buffer {
@@ -19,7 +20,7 @@ class AppStore {
   active = $state<string | null>(null);
   openPaths = $state<string[]>([]);
   buffers = $state<Record<string, Buffer>>({});
-  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundVolume: 0.6 });
+  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {} });
   /** The document that gets compiled (the one with \documentclass). */
   mainFile = $state<string | null>(null);
   /** Engine chosen for this project; null follows % !TeX program, else pdfLaTeX. */
@@ -79,6 +80,8 @@ class AppStore {
       const compileMode = isCompileMode(s.compileMode) ? s.compileMode : old.quickCompile ? "draft" : "full";
       this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true,
         soundTyping: !!s.soundTyping, soundKeyboard: keyboardById(s.soundKeyboard ?? "").id, soundSuccess: !!s.soundSuccess, soundError: !!s.soundError, soundMilestones: !!s.soundMilestones,
+        soundWordGoal: Number.isSafeInteger(s.soundWordGoal) && s.soundWordGoal > 0 ? s.soundWordGoal : 2000,
+        soundEvents: loadSoundEvents(s.soundEvents, !!s.soundSuccess), soundTones: s.soundTones ?? {},
         soundVolume: typeof s.soundVolume === "number" ? Math.min(1, Math.max(0, s.soundVolume)) : 0.6 };
       setVolume(this.settings.soundVolume);
       setKeyboard(this.settings.soundKeyboard);
@@ -96,11 +99,13 @@ class AppStore {
     const opened = await this.attempt(() => api.openProject(path));
     if (!opened) return;
     this.project = opened;
+    this.sound("open");
     this.tree = opened.tree;
     this.buffers = {};
     this.openPaths = [];
     this.active = null;
     this.outcome = null;
+    this.lastBuildFailed = false;
     this.pdf = null;
     const configured = opened.config.mainFile;
     this.mainFile = configured && treeHas(opened.tree, configured) ? configured : findMainFile(opened.tree);
@@ -142,6 +147,7 @@ class AppStore {
     this.github = { ...this.github, link: null };
     this.mainFile = null;
     this.outcome = null;
+    this.lastBuildFailed = false;
     this.pdf = null;
     this.tree = [];
     this.buffers = {};
@@ -158,7 +164,7 @@ class AppStore {
     if (viewKind(path)) {
       // Images and PDFs open read-only in a viewer tab.
       if (!this.openPaths.includes(path)) this.openPaths.push(path);
-      this.active = path;
+      this.activateTab(path);
       return;
     }
     if (!isEditable(path)) {
@@ -171,6 +177,11 @@ class AppStore {
       this.buffers[path] = { text, saved: text };
     }
     if (!this.openPaths.includes(path)) this.openPaths.push(path);
+    this.activateTab(path);
+  }
+
+  activateTab(path: string) {
+    if (this.active && this.active !== path) this.sound("switch");
     this.active = path;
   }
 
@@ -178,6 +189,7 @@ class AppStore {
     const i = this.openPaths.indexOf(path);
     if (i < 0) return;
     this.openPaths.splice(i, 1);
+    this.sound("close");
     delete this.buffers[path];
     if (this.active === path) this.active = this.openPaths[Math.min(i, this.openPaths.length - 1)] ?? null;
   }
@@ -194,11 +206,12 @@ class AppStore {
     const text = b.text;
     const ok = await this.attempt(async () => (await api.writeFile(path, text), true));
     if (ok) b.saved = text;
+    return !!ok;
   }
 
   /** Save from a user action; also compiles when that setting is on. */
   async saveAndMaybeCompile(path = this.active) {
-    await this.save(path);
+    if (await this.save(path)) this.sound("save");
     this.refreshIndex();
     if (this.settings.compileOnSave) this.compile();
   }
@@ -219,6 +232,7 @@ class AppStore {
     await this.saveAll();
     this.building = true;
     try {
+      this.sound("start");
       let outcome: BuildOutcome | undefined;
       try {
         outcome = await api.compile(main, this.engine, run.mode, run.file);
@@ -233,7 +247,10 @@ class AppStore {
       if (!outcome.cancelled) this.compileSound(outcome.ok);
       if (outcome.pdf && !outcome.cancelled) {
         const bytes = await this.attempt(() => api.readBinary(outcome.pdf!));
-        if (bytes) this.pdf = bytes;
+        if (bytes) {
+          this.pdf = bytes;
+          this.sound("paper");
+        }
       }
     } finally {
       this.building = false;
@@ -245,12 +262,14 @@ class AppStore {
   }
 
   private lastBuildFailed = false;
-  private words = new WordCounter(100);
+  private words = new WordCounter(1);
 
-  /** A chime for a working build (a brighter one when it fixes errors), a soft tone for errors. */
+  sound(event: Exclude<SoundEvent, "typing">) {
+    if (enabled(this.settings, event)) playEvent(event, this.settings.soundTones);
+  }
+
   private compileSound(ok: boolean) {
-    if (ok && this.settings.soundSuccess) play(this.lastBuildFailed ? "fixed" : "success");
-    if (!ok && this.settings.soundError) play("error");
+    this.sound(!ok ? "error" : this.lastBuildFailed ? "fixed" : "success");
     this.lastBuildFailed = !ok;
   }
 
@@ -262,9 +281,11 @@ class AppStore {
       if (kind) play(kind, e.key.toLowerCase());
     }
     const reached = this.words.key(e);
-    if (reached && s.soundMilestones) {
-      play("milestone");
-      this.notify(`${reached} words written this session. Keep going!`);
+    if (!reached) return;
+    const event = wordSound(s, reached);
+    if (event) {
+      this.sound(event);
+      this.notify(event === "goal" ? `Word goal reached! ${reached} words this session.` : `${reached} words written this session. Keep going!`);
     }
   }
 
@@ -337,8 +358,10 @@ class AppStore {
   async syncToPdf(path = this.active, line = this.cursorLine) {
     if (!path || !this.mainFile || !this.pdf) return;
     const spot = await this.attempt(() => api.syncToPdf(this.mainFile!, path, line, this.outcome?.pdf ?? null));
-    if (spot) this.pdfTarget = { ...spot, seq: ++this.revealSeq };
-    else if (spot === null) this.notify("That line isn't in the PDF yet. Try compiling first.");
+    if (spot) {
+      this.pdfTarget = { ...spot, seq: ++this.revealSeq };
+      this.sound("sync");
+    } else if (spot === null) this.notify("That line isn't in the PDF yet. Try compiling first.");
   }
 
   /** Bumped to ask the PDF viewer for the source of what it is showing. */
@@ -351,7 +374,10 @@ class AppStore {
   async syncToSource(page: number, x: number, y: number) {
     if (!this.mainFile) return;
     const spot = await this.attempt(() => api.syncToSource(this.mainFile!, page, x, y, this.outcome?.pdf ?? null));
-    if (spot) await this.revealLine(spot.file, spot.line);
+    if (spot) {
+      await this.revealLine(spot.file, spot.line);
+      if (this.active === spot.file) this.sound("sync");
+    }
   }
 
   private saveConfig() {
@@ -382,8 +408,12 @@ class AppStore {
     if (this.active === path) this.reveal = { path, line, seq: ++this.revealSeq };
   }
 
-  async saveAll() {
-    for (const p of this.openPaths) await this.save(p);
+  async saveAll(manual = false) {
+    let saved = false;
+    for (const p of this.openPaths) {
+      if (await this.save(p)) saved = true;
+    }
+    if (manual && saved && !this.anyDirty) this.sound("save");
   }
 
   async create(path: string, isDir: boolean) {

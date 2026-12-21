@@ -3,6 +3,7 @@
 // API, builds with TeX compiled to WebAssembly. Outside the extension
 // (npm run dev in a plain tab, without folder access) a small in-memory demo
 // project stands in, so the interface can be developed and screenshotted.
+import type { SoundEvents, SoundTones } from "./soundOptions";
 import { demoBackend } from "./demo";
 import { browserBackend, onProjectChanged as onBrowserProjectChanged } from "./browser/backend";
 import { remember, stash } from "./browser/handles";
@@ -67,6 +68,9 @@ export interface Settings {
   soundMilestones: boolean;
   /** Volume for every sound, 0 to 1. */
   soundVolume: number;
+  soundWordGoal: number;
+  soundEvents: SoundEvents;
+  soundTones: SoundTones;
 }
 
 export type Engine = "pdflatex" | "xelatex" | "lualatex";

@@ -1,3 +1,4 @@
+import { isCompileSound, toneFor, type SoundEvent, type SoundTones } from "./soundOptions";
 import { DEFAULT_KEYBOARD, keyboardById, type KeyboardProfile } from "./keyboards";
 
 // Recorded and synthesized sounds for writing and compiling, played with Web Audio.
@@ -20,7 +21,12 @@ let volume = 0.6;
 function audio(): AudioContext | null {
   if (typeof window === "undefined" || !("AudioContext" in window)) return null;
   if (!ctx) {
-    ctx = new AudioContext();
+    try {
+      ctx = new AudioContext();
+    } catch {
+      // An unavailable audio device must never prevent an edit, save or build.
+      return null;
+    }
     master = ctx.createGain();
     master.gain.value = volume;
     // A little compression keeps fast typing from stacking up into loud bursts.
@@ -96,6 +102,7 @@ function noiseBurst(c: AudioContext, at: number, dur: number, filters: BiquadFil
   for (const f of filters) node = node.connect(f);
   node.connect(g).connect(bus!);
   src.start(at, Math.random() * 0.15, dur + 0.02);
+  scheduling?.track(src);
 }
 
 function filter(c: AudioContext, type: BiquadFilterType, hz: number, q = 0.7) {
@@ -108,9 +115,54 @@ function filter(c: AudioContext, type: BiquadFilterType, hz: number, q = 0.7) {
 
 let keyboard: KeyboardProfile = keyboardById(DEFAULT_KEYBOARD);
 let nextRecording = recordingPicker();
-let previewTimers: ReturnType<typeof setTimeout>[] = [];
+// Only sources scheduled by the Settings preview belong to it. Live editor
+// sounds share the AudioContext but must not be stopped by the preview button.
+let scheduling: Preview | undefined;
+
+class Preview {
+  private sources = new Set<AudioScheduledSourceNode>();
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+  loading = 0;
+  stopped = false;
+
+  constructor(private onEnd: () => void) {}
+
+  schedule(start: () => void) {
+    scheduling = this;
+    try { start(); }
+    finally { scheduling = undefined; this.checkEnd(); }
+  }
+
+  later(start: () => void, delay: number) {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      this.schedule(start);
+    }, delay);
+    this.timers.add(timer);
+  }
+
+  track(source: AudioScheduledSourceNode) {
+    this.sources.add(source);
+    source.onended = () => {
+      this.sources.delete(source);
+      this.checkEnd();
+    };
+  }
+
+  checkEnd() {
+    if (!this.sources.size && !this.timers.size && !this.loading) this.stop();
+  }
+
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    for (const timer of this.timers) clearTimeout(timer);
+    for (const source of this.sources) source.stop();
+    this.onEnd();
+  }
+}
+
 export function setKeyboard(id: string) {
-  previewTimers.forEach(clearTimeout);
   keyboard = keyboardById(id);
   nextRecording = recordingPicker();
 }
@@ -130,9 +182,14 @@ export function recordingPicker() {
 // Decode each local recording once, sharing in-flight loads during rapid typing.
 const recordings = new Map<string, Promise<AudioBuffer>>();
 
-async function recordedKey(c: AudioContext, at: number, kind: KeyKind, profile: KeyboardProfile & { samples: number }) {
+function recordedKey(c: AudioContext, at: number, kind: KeyKind, profile: KeyboardProfile & { samples: number }) {
   const file = nextRecording(kind, profile.samples);
-  const url = `sounds/typing/${profile.id}/${file}.wav`;
+  return playRecording(c, at, `sounds/typing/${profile.id}/${file}.wav`, profile);
+}
+
+async function playRecording(c: AudioContext, at: number, url: string, profile?: KeyboardProfile) {
+  const preview = scheduling;
+  if (preview) preview.loading++;
   let pending = recordings.get(url);
   if (!pending) {
     pending = fetch(url).then(async (response) => {
@@ -143,14 +200,20 @@ async function recordedKey(c: AudioContext, at: number, kind: KeyKind, profile: 
   }
   try {
     const buffer = await pending;
-    if (keyboard !== profile || !master || !volume) return;
+    if (preview?.stopped || (profile && keyboard !== profile) || !master || !volume) return;
     const source = c.createBufferSource();
     source.buffer = buffer;
-    source.connect(master); // The recordings already contain the room and key release.
+    source.connect(master); // Skip the simulated keyboard room for finished recordings.
     source.start(at);
+    preview?.track(source);
   } catch (error) {
     if (recordings.get(url) === pending) recordings.delete(url);
-    console.warn("Could not play keyboard recording", error);
+    console.warn("Could not play sound", error);
+  } finally {
+    if (preview) {
+      preview.loading--;
+      preview.checkEnd();
+    }
   }
 }
 
@@ -167,6 +230,7 @@ function snap(c: AudioContext, at: number, hz: number, gain: number) {
   og.gain.exponentialRampToValueAtTime(0.0001, at + 0.012);
   o.connect(og).connect(bus!);
   o.start(at);
+  scheduling?.track(o);
   o.stop(at + 0.02);
 }
 
@@ -200,6 +264,7 @@ function keystroke(c: AudioContext, at: number, kind: KeyKind, id: string) {
     og.gain.exponentialRampToValueAtTime(0.0001, down + 0.05 * cap.len);
     o.connect(og).connect(bus!);
     o.start(down);
+    scheduling?.track(o);
     o.stop(down + 0.06 * cap.len);
   }
   noiseBurst(c, down, 0.016, [filter(c, "bandpass", k.clack.hz * pitch, 1.3)], k.clack.gain * g);
@@ -231,6 +296,7 @@ function bell(c: AudioContext, at: number, note: number, { gain = 0.22, len = 1.
     g.gain.exponentialRampToValueAtTime(0.0001, at + fade);
     o.connect(g).connect(master!);
     o.start(at);
+    scheduling?.track(o);
     o.stop(at + fade + 0.05);
   }
 }
@@ -249,6 +315,7 @@ function hum(c: AudioContext, at: number, note: number) {
   g.gain.exponentialRampToValueAtTime(0.0001, at + 0.45);
   o.connect(lp).connect(g).connect(master!);
   o.start(at);
+  scheduling?.track(o);
   o.stop(at + 0.5);
 }
 
@@ -295,11 +362,29 @@ export class WordCounter {
   }
 }
 
-/** Plays a short sample of a sound for Settings: a few keys for typing. */
-export function preview(kind: "typing" | "success" | "error" | "milestone") {
-  if (kind !== "typing") return play(kind);
-  previewTimers.forEach(clearTimeout);
-  if (!audio() || !volume) return;
-  const text = "the quick brown fox\n";
-  previewTimers = [...text].map((ch, i) => setTimeout(() => play(ch === " " ? "space" : ch === "\n" ? "enter" : "key", ch), i * 95 + Math.random() * 35));
+/** Preview and live events share the original chimes and the same local WAVs. */
+export function playEvent(event: Exclude<SoundEvent, "typing">, tones: SoundTones) {
+  let file: string = event;
+  if (event === "milestone") {
+    if (tones.milestone !== "hundred") return play("milestone");
+    file = "hundred";
+  } else if (isCompileSound(event)) {
+    const tone = toneFor(tones, event);
+    if (tone === "original" && event !== "start") return play(event);
+    file = `${tone}-${event === "success" ? "done" : event}`;
+  }
+  const c = audio();
+  if (c && volume) void playRecording(c, c.currentTime, `sounds/events/${file}.wav`);
+}
+
+export function preview(kind: SoundEvent, tones: SoundTones, onEnd: () => void) {
+  const sample = new Preview(onEnd);
+  if (!volume || !audio()) sample.stop();
+  else if (kind !== "typing") sample.schedule(() => playEvent(kind, tones));
+  else {
+    [..."the quick brown fox\n"].forEach((ch, i) => {
+      sample.later(() => play(ch === " " ? "space" : ch === "\n" ? "enter" : "key", ch), i * 95 + Math.random() * 35);
+    });
+  }
+  return () => sample.stop();
 }

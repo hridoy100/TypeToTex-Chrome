@@ -30,6 +30,9 @@ export const DEFAULT_SETTINGS: Settings = {
   soundError: false,
   soundMilestones: false,
   soundVolume: 0.6,
+  soundWordGoal: 2000,
+  soundEvents: {},
+  soundTones: {},
 };
 
 // ---- Settings ---------------------------------------------------------

@@ -30,7 +30,7 @@ describe("WordCounter", () => {
 import { DEFAULT_KEYBOARD, KEYBOARDS, keyboardById } from "./keyboards";
 
 describe("keyboards", () => {
-  it.each(["leopold", "rainy75"])("ships every recording for %s", (id) => {
+  it.each(KEYBOARDS.filter(k => "samples" in k).map(k => k.id))("ships every recording for %s", (id) => {
     const profile = keyboardById(id);
     if (!("samples" in profile)) throw new Error(`Missing recorded keyboard ${id}`);
     const assets = import.meta.glob("/public/sounds/typing/*/*.wav", { query: "?url" });
@@ -48,6 +48,14 @@ describe("keyboards", () => {
     expect(pick("space", 2)).toBe("space");
     expect(pick("enter", 2)).toBe("enter");
     expect(pick("delete", 2)).toBe("backspace");
+  });
+
+  it("retains all seven prior profiles alongside nine new recordings", () => {
+    expect(KEYBOARDS.map(k => k.id)).toEqual([
+      "clicky", "tactile", "thocky", "typewriter", "laptop", "leopold", "rainy75",
+      "q1", "aula", "hhkb", "oil", "blue", "modelm", "silent", "mac", "writer",
+    ]);
+    expect(DEFAULT_KEYBOARD).toBe("clicky");
   });
 
   it("have unique ids, and unknown ids fall back to the default", () => {
