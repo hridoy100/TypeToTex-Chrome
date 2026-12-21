@@ -55,6 +55,18 @@ export interface Settings {
   split: number;
   /** In the dark theme: dark PDF pages (true) or white ones (false). */
   pdfDark: boolean;
+  /** Play a keyboard sound for each key typed in the editor. */
+  soundTyping: boolean;
+  /** Which keyboard typing sounds like: an id from KEYBOARDS in keyboards.ts. */
+  soundKeyboard: string;
+  /** A chime when a compile works. */
+  soundSuccess: boolean;
+  /** A soft tone when a compile has errors. */
+  soundError: boolean;
+  /** A sparkle for every 100 words written in a session. */
+  soundMilestones: boolean;
+  /** Volume for every sound, 0 to 1. */
+  soundVolume: number;
 }
 
 export type Engine = "pdflatex" | "xelatex" | "lualatex";

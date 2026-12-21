@@ -24,6 +24,12 @@ export const DEFAULT_SETTINGS: Settings = {
   layout: "side",
   split: 0.5,
   pdfDark: true,
+  soundTyping: false,
+  soundKeyboard: "clicky",
+  soundSuccess: false,
+  soundError: false,
+  soundMilestones: false,
+  soundVolume: 0.6,
 };
 
 // ---- Settings ---------------------------------------------------------

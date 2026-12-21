@@ -5,6 +5,15 @@
   import { editorThemes, TYPETOTEX_THEME } from "../editor/themes";
   import ThemeSwatch from "./ThemeSwatch.svelte";
   import { COMPILE_MODES, type CompileMode } from "../compileModes";
+  import { preview } from "../sounds";
+  import { KEYBOARDS, keyboardById } from "../keyboards";
+
+  const SOUNDS = [
+    { key: "soundTyping", sample: "typing", name: "Typing", detail: "The sound of a real keyboard as you type. Pick one below." },
+    { key: "soundSuccess", sample: "success", name: "Compile worked", detail: "A bright chime, and a brighter one when you fix your errors." },
+    { key: "soundError", sample: "error", name: "Compile errors", detail: "A gentle low tone, so you notice without looking." },
+    { key: "soundMilestones", sample: "milestone", name: "Word milestones", detail: "A sparkle and a cheer for every 100 words you write." },
+  ] as const;
 
   let { open = $bindable(false), onTexSetup }: { open?: boolean; onTexSetup: () => void } = $props();
 
@@ -94,6 +103,32 @@
     <button class="btn" onclick={() => { open = false; onTexSetup(); }}>About the built-in TeX…</button>
   </div>
 
+  <h3>Sounds</h3>
+  {#each SOUNDS as snd (snd.key)}
+    <div class="row">
+      <label class="lab" for={snd.key}>{snd.name}<small>{snd.detail}</small></label>
+      <span class="ctl">
+        <button class="btn ghost try" aria-label="Play the {snd.name.toLowerCase()} sound" title="Play it" onclick={() => preview(snd.sample)}>▶</button>
+        <input id={snd.key} type="checkbox" checked={app.settings[snd.key]} onchange={(e) => { app.updateSettings({ [snd.key]: e.currentTarget.checked }); if (e.currentTarget.checked) preview(snd.sample); }} />
+      </span>
+    </div>
+    {#if snd.key === "soundTyping"}
+      <div class="row sub">
+        <label class="lab" for="soundKeyboard">Keyboard<small>{keyboardById(app.settings.soundKeyboard).detail}</small></label>
+        <select id="soundKeyboard" value={app.settings.soundKeyboard}
+          onchange={(e) => { void app.updateSettings({ soundKeyboard: e.currentTarget.value }); preview("typing"); }}>
+          {#each KEYBOARDS as kb (kb.id)}<option value={kb.id}>{kb.name}</option>{/each}
+        </select>
+      </div>
+    {/if}
+  {/each}
+  <div class="row">
+    <label class="lab" for="soundVolume">Volume</label>
+    <input id="soundVolume" type="range" min="0" max="1" step="0.05" value={app.settings.soundVolume}
+      oninput={(e) => app.updateSettings({ soundVolume: +e.currentTarget.value })}
+      onchange={() => preview("success")} />
+  </div>
+
   <h3>About</h3>
   <div class="row">
     <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
@@ -116,6 +151,13 @@
   .stepper span { width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
   select { font: inherit; color: var(--ink); background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; max-width: 280px; }
   input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
+  .row.sub { border-top: none; padding-top: 0; }
+  .row.sub .lab { padding-left: 14px; font-size: 13px; }
+  .lab { color: var(--ink-soft); flex: 1; cursor: pointer; }
+  .ctl { display: flex; align-items: center; gap: 10px; }
+  .try { font-size: 11px; padding: 3px 8px; color: var(--ink-faint); }
+  .try:hover { color: var(--accent); }
+  input[type="range"] { accent-color: var(--accent); width: 160px; }
   .note { font-size: 12px; color: var(--ink-faint); margin: 2px 0 8px; }
   .note code { font: 11px var(--font-mono); }
 </style>
