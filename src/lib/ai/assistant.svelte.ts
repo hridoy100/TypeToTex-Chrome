@@ -3,7 +3,7 @@
 // every proposal is typeset once in memory to check it before it's offered.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
-import { applyProposal, fixable, type Proposal, type Verdict } from "./fix";
+import { applyProposal, fixable, preambleInputs, type Proposal, type Verdict } from "./fix";
 import { modelStep, ruleStep, type FixJob } from "./engine";
 import { allowServer, pickModel, type Model } from "./models";
 
@@ -89,6 +89,15 @@ class Assistant {
     if (!main) return this.set(key, { phase: "unavailable", message: "AI Fix needs a main document. Choose one in Settings." });
     const texts: Record<string, string> = { [main]: await app.textOf(main) };
     if (d.file && !(d.file in texts)) texts[d.file] = await app.textOf(d.file);
+    // A preamble kept in its own file says which packages are loaded.
+    for (const path of preambleInputs(texts[main])) {
+      if (path in texts) continue;
+      try {
+        texts[path] = await app.textOf(path);
+      } catch {
+        // Not in the project (a file from TeX Live, or a typo): nothing to read.
+      }
+    }
     const engine = app.engine;
     const job: FixJob = {
       target: d,
@@ -161,17 +170,16 @@ class Assistant {
       return;
     }
     delete this.fixes[key];
-    // Open the file first so the change arrives as an edit (Undo works), then show the changed line.
-    if (p.file) await app.openFile(p.file);
-    await app.applyChanges(changes);
+    let show: { path: string; line: number } | undefined;
     if (p.file && p.original.length + p.replacement.length) {
       // A \usepackage line added above the change moves it down.
       const lines = (t: string) => t.split("\n").length;
       const shift = p.file === main && changes[main] !== undefined
         ? lines(changes[main]) - lines(texts[main]) - (p.replacement.length - p.original.length)
         : 0;
-      await app.revealLine(p.file, p.start + shift);
+      show = { path: p.file, line: p.start + shift };
     }
+    await app.applyChanges(changes, show);
   }
 }
 

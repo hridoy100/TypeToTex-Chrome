@@ -2,7 +2,7 @@
 // (ai-eval.html) both run this, so what's measured is what ships.
 import type { Diagnostic } from "../api";
 import {
-  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
+  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, isLoaded, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
   type Proposal, type Verdict,
 } from "./fix";
 import type { Model } from "./models";
@@ -47,7 +47,8 @@ async function check(job: FixJob, p: Proposal, attempt: number): Promise<Verdict
 
 /** A fix from the built-in rules (a missing package), if one applies and TeX agrees. */
 export async function ruleStep(job: FixJob): Promise<Found | null> {
-  const rule = ruleFix(job.target, job.mainFile, job.texts[job.mainFile] ?? "");
+  const others = Object.entries(job.texts).filter(([path]) => path !== job.mainFile).map(([, text]) => text);
+  const rule = ruleFix(job.target, job.mainFile, job.texts[job.mainFile] ?? "", others);
   if (!rule) return null;
   const verdict = await check(job, rule, 0);
   // A new error after it (say, an image file that's missing) is a separate problem: still offer it.
@@ -68,7 +69,8 @@ export async function modelStep(job: FixJob, model: Pick<Model, "chat">): Promis
   const file = d.file;
   if (!file) return null;
   const ex = excerpt(job.texts[file] ?? "", d.line ?? 1, BEFORE, AFTER);
-  const packages = loadedPackages(job.texts[job.mainFile] ?? "");
+  // Packages loaded anywhere the job has text for: the main file and the preamble files it inputs.
+  const packages = [...new Set(Object.values(job.texts).flatMap(loadedPackages))];
   let best: Found | null = null;
   let previous: { reply: string; error: string } | undefined;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -81,7 +83,12 @@ export async function modelStep(job: FixJob, model: Pick<Model, "chat">): Promis
     // Without an explanation from the model, say what the error usually means.
     const fallback = adviceFor(d);
     if (parsed && !parsed.explanation && fallback) parsed.explanation = fallback;
-    const candidates = parsed ? proposalsFromReply(parsed, file, ex, d.line) : [];
+    // Small models often add a \usepackage for a package that is already loaded: drop it.
+    const candidates = (parsed ? proposalsFromReply(parsed, file, ex, d.line) : [])
+      .map((c) => (c.usePackage && isLoaded(c.usePackage, packages) ? { ...c, usePackage: null } : c))
+      .filter((c) => c.usePackage || c.original.length || c.replacement.length)
+      // They also add packages "just in case": try the change on its own first, and keep the package only if it's needed.
+      .flatMap((c) => (c.usePackage && (c.original.length || c.replacement.length) ? [{ ...c, usePackage: null }, c] : [c]));
     if (!candidates.length) {
       const unchanged = parsed && parsed.fixed.split("\n").every((l) => !l.trim() || ex.lines.some((o) => o.trim() === l.trim()));
       previous = { reply, error: unchanged ? "you wrote the line unchanged, so the error is still there. The line must change" : "it wasn't a corrected version of the line. Write only the corrected line in a ```latex block" };

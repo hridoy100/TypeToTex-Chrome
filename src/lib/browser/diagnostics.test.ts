@@ -167,3 +167,12 @@ I suspect you've forgotten a ` + "`}'" + String.raw`, causing me to apply this
     expect(d).toMatchObject({ file: "main.tex", line: 6 });
   });
 });
+
+describe("a missing } in \\begin{figure}", () => {
+  it("finds the \\begin, though TeX writes two spaces after its name", () => {
+    const log = "Runaway argument?\n{figure[!ht] \\centering \\caption {A drawing.} \\end {figure} \n./main.tex:9: Paragraph ended before \\begin  was complete.\n<to be read again> \n                   \\par \nl.9 \n      \n";
+    const source = ["\\begin{document}", "Text.", "", "\\begin{figure[!ht]", "  \\centering", "  \\caption{A drawing.}", "\\end{figure}", "", "", "More.", "\\end{document}"].join("\n");
+    const [d] = locate(parseLog(log), { "main.tex": source });
+    expect(d).toMatchObject({ file: "main.tex", line: 4 });
+  });
+});

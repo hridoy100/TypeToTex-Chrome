@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, judge, lineShift, loadedPackages, missingPackage, parseReply, proposalFromReply, proposalsFromReply, ruleFix, userPrompt } from "./fix";
+import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, parseReply, preambleInputs, proposalFromReply, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -231,5 +231,24 @@ describe("local servers", () => {
     expect(localOrigin("http://127.0.0.1:1234/v1")).toBe("http://127.0.0.1/*");
     expect(localOrigin("https://api.example.com/v1")).toBeNull();
     expect(localOrigin("not a url")).toBeNull();
+  });
+});
+
+describe("packages already loaded", () => {
+  it("counts a package loaded by another (pgfplots loads tikz)", () => {
+    expect(isLoaded("tikz", ["pgfplots"])).toBe(true);
+    expect(isLoaded("tikz", ["graphicx"])).toBe(false);
+  });
+
+  it("finds preamble files the main file inputs, not those in the body", () => {
+    const main = "\\documentclass{article}\n\\input{preamble}\n% \\input{old}\n\\include{defs.sty}\n\\begin{document}\n\\input{chapter1}\n\\end{document}";
+    expect(preambleInputs(main)).toEqual(["preamble.tex", "defs.sty"]);
+  });
+
+  it("offers no rule fix for a package loaded in a preamble file", () => {
+    const d: Diagnostic = { file: "main.tex", line: 5, severity: "error", message: "Undefined control sequence. (near \"\\includegraphics\")" };
+    const main = "\\documentclass{article}\n\\input{preamble}\n\\begin{document}\n\n\\includegraphics{x}\n\\end{document}";
+    expect(ruleFix(d, "main.tex", main)).not.toBeNull();
+    expect(ruleFix(d, "main.tex", main, ["\\usepackage{graphicx}"])).toBeNull();
   });
 });

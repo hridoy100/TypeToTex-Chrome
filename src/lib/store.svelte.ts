@@ -353,7 +353,9 @@ class AppStore {
    * Put new text into files from a tool such as AI Fix, then save and compile.
    * Open editors take the change as an edit, so Undo brings the old text back.
    */
-  async applyChanges(changes: Record<string, string>) {
+  async applyChanges(changes: Record<string, string>, show?: { path: string; line: number }) {
+    // Open the file to show first, so its change arrives as an edit and Undo works.
+    if (show) await this.openFile(show.path);
     for (const [path, text] of Object.entries(changes)) {
       const b = this.buffers[path];
       if (b) {
@@ -364,6 +366,7 @@ class AppStore {
         await this.attempt(() => api.writeFile(path, text));
       }
     }
+    if (show) await this.revealLine(show.path, show.line);
     this.refreshIndex();
     await this.compile();
   }

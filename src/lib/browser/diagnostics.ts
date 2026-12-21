@@ -226,7 +226,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function locate(diagnostics: Diagnostic[], sources: Record<string, string>): Diagnostic[] {
   return diagnostics.map((d) => {
     if (d.severity !== "error") return d;
-    const m = /use of (\\[A-Za-z@]+|\\.)\s*\.?\s*\(near "(.*)"\)$/.exec(d.message) ?? /before (\\[A-Za-z@]+) was complete\.?\s*\(near "(.*)"\)$/.exec(d.message);
+    const m = /use of (\\[A-Za-z@]+|\\.)\s*\.?\s*\(near "(.*)"\)$/.exec(d.message) ?? /before (\\[A-Za-z@]+)\s+was complete\.?\s*\(near "(.*)"\)$/.exec(d.message);
     if (!m) return d;
     const [, cmd, text] = m;
     // TeX prints the argument as tokens: up to the first control sequence or \par, it's the source text.

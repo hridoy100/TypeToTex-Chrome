@@ -86,6 +86,17 @@ export function loadedPackages(source: string): string[] {
 }
 
 /** The package that would define what this error says is missing, or null. */
+/** Whether a package, or one that loads it (pgfplots loads tikz), is among those loaded. */
+export function isLoaded(pkg: string, loaded: string[]): boolean {
+  return (PROVIDED_BY[pkg] ?? [pkg]).some((p) => loaded.includes(p));
+}
+
+/** Files a document's preamble pulls in with \input or \include, where packages are often loaded. */
+export function preambleInputs(main: string): string[] {
+  const preamble = stripComments(main).split(/\\begin\s*\{document\}/)[0];
+  return [...preamble.matchAll(/\\(?:input|include)\s*\{([^}]+)\}/g)].map((m) => (/\.\w+$/.test(m[1].trim()) ? m[1].trim() : `${m[1].trim()}.tex`));
+}
+
 export function missingPackage(d: Diagnostic): string | null {
   const env = /Environment (\S+?) undefined/.exec(d.message);
   if (env) return ENVIRONMENT_PACKAGES[env[1]] ?? null;
@@ -130,11 +141,11 @@ export function addPackage(source: string, name: string): string | null {
 /** The hint the compiler adds when fonts the browser's TeX lacks are needed (see diagnostics.ts). */
 const FONT_HINT = /^This document (needs fonts|uses T1 fonts) that aren't bundled/;
 
-export function ruleFix(d: Diagnostic, mainFile: string, mainSource: string): Proposal | null {
+export function ruleFix(d: Diagnostic, mainFile: string, mainSource: string, otherSources: string[] = []): Proposal | null {
   const pkg = FONT_HINT.test(d.message) ? "lmodern" : missingPackage(d);
   if (!pkg) return null;
-  const loaded = loadedPackages(mainSource);
-  if ((PROVIDED_BY[pkg] ?? [pkg]).some((p) => loaded.includes(p))) return null;
+  const loaded = [mainSource, ...otherSources].flatMap(loadedPackages);
+  if (isLoaded(pkg, loaded)) return null;
   if (!mainSource.includes("\\begin{document}")) return null;
   return {
     file: mainFile,

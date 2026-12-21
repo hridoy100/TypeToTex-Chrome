@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { textChanges } from "./diff";
   import { onMount } from "svelte";
   import { EditorState, EditorSelection, Compartment, StateEffect, StateField, type Extension } from "@codemirror/state";
   import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
@@ -140,26 +141,15 @@
     setTimeout(() => { if (app.reveal?.seq === seq && v === view) v.dispatch({ effects: flashLine.of(null) }); }, 1600);
   });
 
-  /** The smallest single edit turning one text into the other, or null when they're equal. */
-  function changedRange(before: string, after: string): { from: number; to: number; insert: string } | null {
-    if (before === after) return null;
-    let start = 0;
-    const max = Math.min(before.length, after.length);
-    while (start < max && before.charCodeAt(start) === after.charCodeAt(start)) start++;
-    let end = 0;
-    while (end < max - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)) end++;
-    return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
-  }
-
   // An open file changed on disk: replace the text but keep undo history.
   $effect(() => {
     const r = app.diskReload;
     if (!r || !view) return;
     const text = app.buffers[r.path]?.text ?? "";
     if (r.path === shown) {
-      // Replace only the part that differs, so the cursor and scroll position stay where they were.
-      const change = changedRange(view.state.doc.toString(), text);
-      if (change) view.dispatch({ changes: change });
+      // Replace only the lines that differ, so the cursor and scroll position stay where they were.
+      const changes = textChanges(view.state.doc.toString(), text);
+      if (changes.length) view.dispatch({ changes });
     } else {
       states.delete(r.path);
     }
