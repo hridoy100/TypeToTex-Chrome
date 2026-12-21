@@ -1,6 +1,6 @@
 {
   "name": "typetotex-web-extension",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "TypeToTeX for Chrome: write and compile LaTeX in a browser tab, offline, with nothing uploaded.",
