@@ -9,6 +9,7 @@
 //
 // All three keep the document on the user's computer.
 import type { AiProvider, AiSettings } from "./settings";
+import { VISION_MODELS, browserVisionModel, deleteVisionModel, visionModelDownloaded, visionModelSize } from "./vision";
 
 export interface ChatRequest {
   system: string;
@@ -17,6 +18,8 @@ export interface ChatRequest {
   schema?: object;
   /** Higher gives more varied answers; for a second try. */
   temperature?: number;
+  /** Pictures to look at, as PNG or JPEG; only for a model that can see (pickVisionModel). */
+  images?: Blob[];
   signal?: AbortSignal;
 }
 
@@ -45,10 +48,18 @@ export const BROWSER_MODELS = [
   { id: "Qwen2.5-Coder-3B-Instruct-q4f16_1-MLC", name: "Qwen2.5 Coder 3B", size: "about 1.7 GB", note: "Best fixes; needs a stronger GPU" },
 ] as const;
 
+/** A data: URL for an image, as WebLLM and OpenAI-style servers take them. */
+async function dataUrl(image: Blob): Promise<string> {
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${image.type || "image/png"};base64,${btoa(binary)}`;
+}
+
 // ---- Chrome's built-in model ------------------------------------------
 
 interface LanguageModelSession {
-  prompt(input: string, options?: { signal?: AbortSignal; responseConstraint?: object }): Promise<string>;
+  prompt(input: string | object[], options?: { signal?: AbortSignal; responseConstraint?: object }): Promise<string>;
   destroy(): void;
 }
 interface LanguageModelApi {
@@ -57,41 +68,51 @@ interface LanguageModelApi {
 }
 const languageModel = () => (globalThis as { LanguageModel?: LanguageModelApi }).LanguageModel;
 const TEXT_IO = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
+const IMAGE_IO = { expectedInputs: [{ type: "text", languages: ["en"] }, { type: "image" }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
 
-const chromeModel: Model = {
-  id: "chrome",
-  name: "Chrome's built-in model",
-  async readiness() {
-    const api = languageModel();
-    if (!api) return { state: "unavailable", reason: "This browser has no built-in model (it needs Chrome 138 or later on a supported computer)." };
-    const a = await api.availability(TEXT_IO).catch(() => "unavailable" as const);
-    if (a === "available") return { state: "ready" };
-    if (a === "downloading") return { state: "downloading" };
-    if (a === "downloadable") return { state: "download", size: "a one-time download by Chrome, shared with every site that uses it" };
-    return { state: "unavailable", reason: "Chrome's built-in model isn't available on this computer." };
-  },
-  async prepare(progress) {
-    const api = languageModel();
-    if (!api) throw "Chrome's built-in model isn't available";
-    const session = await api.create({
-      ...TEXT_IO,
-      monitor(m: EventTarget) {
-        m.addEventListener("downloadprogress", (e) => progress((e as ProgressEvent).loaded));
-      },
-    });
-    session.destroy();
-  },
-  async chat({ system, user, schema, signal }) {
-    const api = languageModel();
-    if (!api) throw "Chrome's built-in model isn't available";
-    const session = await api.create({ ...TEXT_IO, initialPrompts: [{ role: "system", content: system }], signal });
-    try {
-      return await session.prompt(user, { signal, responseConstraint: schema });
-    } finally {
+function chromeModelFor(io: typeof TEXT_IO | typeof IMAGE_IO): Model {
+  const sees = io === IMAGE_IO;
+  return {
+    id: "chrome",
+    name: "Chrome's built-in model",
+    async readiness() {
+      const api = languageModel();
+      if (!api) return { state: "unavailable", reason: "This browser has no built-in model (it needs Chrome 138 or later on a supported computer)." };
+      const a = await api.availability(io).catch(() => "unavailable" as const);
+      if (a === "available") return { state: "ready" };
+      if (a === "downloading") return { state: "downloading" };
+      if (a === "downloadable") return { state: "download", size: "a one-time download by Chrome, shared with every site that uses it" };
+      return { state: "unavailable", reason: sees ? "Chrome's built-in model can't look at images on this computer." : "Chrome's built-in model isn't available on this computer." };
+    },
+    async prepare(progress) {
+      const api = languageModel();
+      if (!api) throw "Chrome's built-in model isn't available";
+      const session = await api.create({
+        ...io,
+        monitor(m: EventTarget) {
+          m.addEventListener("downloadprogress", (e) => progress((e as ProgressEvent).loaded));
+        },
+      });
       session.destroy();
-    }
-  },
-};
+    },
+    async chat({ system, user, schema, images, signal }) {
+      const api = languageModel();
+      if (!api) throw "Chrome's built-in model isn't available";
+      const session = await api.create({ ...(images?.length ? IMAGE_IO : TEXT_IO), initialPrompts: [{ role: "system", content: system }], signal });
+      try {
+        const input = images?.length
+          ? [{ role: "user", content: [{ type: "text", value: user }, ...images.map((value) => ({ type: "image", value }))] }]
+          : user;
+        return await session.prompt(input, { signal, responseConstraint: schema });
+      } finally {
+        session.destroy();
+      }
+    },
+  };
+}
+
+const chromeModel = chromeModelFor(TEXT_IO);
+const chromeVisionModel = chromeModelFor(IMAGE_IO);
 
 // ---- A model run with WebGPU ------------------------------------------
 
@@ -133,14 +154,20 @@ function webllmModel(model: string): Model {
     async prepare(progress) {
       await load(progress);
     },
-    async chat({ system, user, schema, temperature = 0.2, signal }) {
+    async chat({ system, user, schema, images, temperature = 0.2, signal }) {
       const e = await load(() => {});
+      const content = images?.length
+        ? [{ type: "text" as const, text: user }, ...(await Promise.all(images.map(dataUrl))).map((url) => ({ type: "image_url" as const, image_url: { url } }))]
+        : user;
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
       const stop = () => e.interruptGenerate();
       signal?.addEventListener("abort", stop);
       try {
         const reply = await e.chat.completions.create({
-          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          // Vision models take no system message: it goes in front of the request instead.
+          messages: images?.length
+            ? [{ role: "user", content: Array.isArray(content) ? [{ type: "text" as const, text: `${system}\n\n${user}` }, ...content.slice(1)] : content }]
+            : [{ role: "system", content: system }, { role: "user", content }],
           temperature,
           max_tokens: 1024,
           response_format: schema ? { type: "json_object", schema: JSON.stringify(schema) } : undefined,
@@ -152,6 +179,39 @@ function webllmModel(model: string): Model {
       }
     },
   };
+}
+
+/** A model downloaded into this browser, which Settings can delete. */
+export interface Downloaded {
+  id: string;
+  name: string;
+  /** What it's used for, in words. */
+  use: string;
+  /** Its size on disk, in words. */
+  size: string;
+}
+
+const inWords = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
+/** The browser models that are downloaded, for fixes and for figures. */
+export async function downloadedModels(): Promise<Downloaded[]> {
+  const out: Downloaded[] = [];
+  const { hasModelInCache } = await loadWebLlm();
+  for (const m of BROWSER_MODELS) {
+    if (await hasModelInCache(m.id).catch(() => false)) out.push({ id: m.id, name: m.name, use: "AI Fix", size: m.size });
+  }
+  for (const m of VISION_MODELS) {
+    if (!(await visionModelDownloaded(m.id).catch(() => false))) continue;
+    const bytes = await visionModelSize(m.id).catch(() => 0);
+    out.push({ id: m.id, name: m.name, use: "Image figures", size: bytes ? inWords(bytes) : m.size });
+  }
+  return out;
+}
+
+/** Delete a downloaded model, whichever kind it is. */
+export async function deleteDownloaded(id: string) {
+  if (VISION_MODELS.some((m) => m.id === id)) await deleteVisionModel(id);
+  else await deleteBrowserModel(id);
 }
 
 /** Remove a downloaded browser model from the cache. */
@@ -212,7 +272,10 @@ function serverModel(url: string, model: string): Model {
       }
     },
     async prepare() {},
-    async chat({ system, user, schema, temperature = 0.2, signal }) {
+    async chat({ system, user, schema, images, temperature = 0.2, signal }) {
+      const content = images?.length
+        ? [{ type: "text", text: user }, ...(await Promise.all(images.map(dataUrl))).map((url) => ({ type: "image_url", image_url: { url } }))]
+        : user;
       const send = (format: object | null) =>
         fetch(`${base}/chat/completions`, {
           method: "POST",
@@ -222,14 +285,20 @@ function serverModel(url: string, model: string): Model {
             model,
             temperature,
             stream: false,
-            messages: [{ role: "system", content: system }, { role: "user", content: user }],
+            messages: [{ role: "system", content: system }, { role: "user", content }],
             ...(format ? { response_format: format } : {}),
           }),
         });
       // Servers differ in which response formats they take; the prompt asks for JSON anyway.
       let r = await send(schema ? { type: "json_schema", json_schema: { name: "reply", strict: true, schema } } : null);
       if (r.status === 400 && schema) r = await send(null);
-      if (!r.ok) throw `The model server answered ${r.status}: ${(await r.text()).slice(0, 200)}`;
+      if (!r.ok) {
+        const body = await r.text();
+        if (images?.length && /image|vision|multimodal/i.test(body)) {
+          throw `${model} can't look at images. To describe image figures, load a vision model in your server (such as Qwen2.5-VL or Gemma 3) and enter its name under \"Vision model name\" in Settings.`;
+        }
+        throw `The model server answered ${r.status}: ${body.slice(0, 200)}`;
+      }
       const body = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> };
       return body.choices?.[0]?.message?.content ?? "";
     },
@@ -246,6 +315,19 @@ export function modelFor(s: AiSettings, provider: AiProvider = s.provider): Mode
     case "server": return serverModel(s.serverUrl, s.serverModel);
     case "auto": return null;
   }
+}
+
+/**
+ * A model that can look at images, for describing figures: Chrome's own if it can, else the
+ * chosen browser vision model. With a server, its vision model if one is named, else its
+ * model, which may or may not see images.
+ */
+export async function pickVisionModel(s: AiSettings): Promise<Model | null> {
+  if (s.provider === "off") return null;
+  if (s.provider === "server") return serverModel(s.serverUrl, s.serverVisionModel || s.serverModel);
+  if (s.provider === "chrome") return chromeVisionModel;
+  if (s.provider === "auto" && (await chromeVisionModel.readiness()).state !== "unavailable") return chromeVisionModel;
+  return browserVisionModel(s.visionModel);
 }
 
 /** The model to use: for "auto", Chrome's own when it has one, else the browser model. */

@@ -9,7 +9,7 @@
   let showLog = $state(false);
   let showInfo = $state(false);
 
-  const all = $derived(app.outcome?.diagnostics ?? []);
+  const all = $derived((app.outcome?.diagnostics ?? []).filter((d) => app.settings.ai.figureNotes || !assistant.describes(d)));
   const errors = $derived(all.filter((d) => d.severity === "error").length);
   const warnings = $derived(all.filter((d) => d.severity === "warning").length);
   const listed = $derived(showInfo ? all : all.filter((d) => d.severity !== "info"));
@@ -63,7 +63,11 @@
                     {#if d.file}<span class="where">{d.file}{d.line ? `:${d.line}` : ""}</span>{/if}
                   </button>
                   {#if assistant.canFix(d) && !fix}
-                    <button class="ai" aria-label="AI Fix" title="Find a fix with a language model on this computer, checked by compiling" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">AI Fix</span></button>
+                    {#if assistant.describes(d)}
+                      <button class="ai" aria-label="Describe" title="Draft a description of this figure with a language model on this computer, for you to check" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">Describe</span></button>
+                    {:else}
+                      <button class="ai" aria-label="AI Fix" title="Find a fix with a language model on this computer, checked by compiling" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">AI Fix</span></button>
+                    {/if}
                   {/if}
                 </div>
                 {#if fix}<AiFixPanel {d} s={fix} />{/if}

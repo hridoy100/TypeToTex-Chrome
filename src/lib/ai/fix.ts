@@ -18,8 +18,8 @@ export interface Proposal {
   /** A package to load in the main document's preamble, or null. */
   usePackage: string | null;
   explanation: string;
-  /** "rule" for built-in fixes, "model" for the language model's. */
-  source: "rule" | "model";
+  /** Where it came from: a built-in rule, the model fixing an error, or the model describing a figure. */
+  source: "rule" | "model" | "description";
 }
 
 // ---- Missing packages -------------------------------------------------
@@ -201,6 +201,58 @@ export function structureFix(d: Diagnostic, source: string | undefined): Proposa
     replacement: [`${indent(d.line)}\\begin{${problem.env}}`],
     usePackage: null,
     explanation: `\\end{${problem.env}} at line ${d.line} has no \\begin. The ${problem.env}'s content starts at line ${before} (${brief(before)}), so \\begin{${problem.env}} goes before that.`,
+    source: "rule",
+  };
+}
+
+// ---- A missing } where the argument is plain to see -------------------
+
+/** Commands whose argument is one line of text: a heading, a label or a reference. */
+const ONE_LINE = /^\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph|label|ref|eqref|cref|Cref|autoref|pageref|cite[pt]?|url|input|include)\*?$/;
+/** Commands whose argument is a file name, which ends at the first space. */
+const PATH_ARG = /^\\(includegraphics|input|include|includepdf)\*?$/;
+
+/**
+ * Close the argument of a command whose } is missing, when where it should end is clear:
+ * a heading or label ends with its line, a file name at the first space or command.
+ */
+export function braceFix(d: Diagnostic, source: string | undefined): Proposal | null {
+  if (!d.file || !d.line || source === undefined) return null;
+  const m = /use of (\\[A-Za-z@]+\*?)|before (\\[A-Za-z@]+\*?)\s+was complete/.exec(d.message);
+  const cmd = m?.[1] ?? m?.[2];
+  if (!cmd || !(ONE_LINE.test(cmd) || PATH_ARG.test(cmd))) return null;
+  const lines = source.split("\n");
+  const text = lines[d.line - 1] ?? "";
+  const at = new RegExp(`${cmd.replace(/[\\*]/g, "\\$&")}(?![A-Za-z@])\\s*(\\[[^\\]]*\\]\\s*)?\\{`).exec(text);
+  if (!at) return null;
+  const open = at.index + at[0].length;
+  // Already balanced on this line: the missing } is somewhere else.
+  let depth = 1;
+  const code = text.replace(/(^|[^\\])%.*$/, "$1");
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === "\\") i++;
+    else if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) return null;
+  }
+  if (depth !== 1) return null;
+  let close: number;
+  if (PATH_ARG.test(cmd)) {
+    const end = /[\s\\]/.exec(code.slice(open));
+    close = end ? open + end.index : code.trimEnd().length;
+    if (close === open) return null;
+  } else {
+    close = code.trimEnd().length;
+  }
+  const fixed = `${text.slice(0, close)}}${text.slice(close)}`;
+  const what = PATH_ARG.test(cmd) ? "the file name" : "the line";
+  return {
+    file: d.file,
+    start: d.line,
+    end: d.line,
+    original: [text],
+    replacement: [fixed],
+    usePackage: null,
+    explanation: `The { after ${cmd} on line ${d.line} is never closed, so TeX read on to the end of the ${/File ended/.test(d.message) ? "file" : "paragraph"}. Adds the } at the end of ${what}.`,
     source: "rule",
   };
 }
@@ -746,13 +798,16 @@ const SAME_PLACE = 3;
 export function judge(target: Diagnostic, before: Diagnostic[], after: Diagnostic[], shift = 0): Verdict {
   const errorsBefore = before.filter((d) => d.severity === "error");
   const errorsAfter = after.filter((d) => d.severity === "error");
-  const stillThere = errorsAfter.filter(
+  // The target is judged among problems of its own kind (a figure note is a warning).
+  const ownKind = after.filter((d) => d.severity === target.severity);
+  const ownBefore = before.filter((d) => d.severity === target.severity);
+  const stillThere = ownKind.filter(
     (d) => keyOf(d) === keyOf(target) && (target.line === null || d.line === null || Math.abs(d.line - (target.line + shift)) <= SAME_PLACE),
   );
   if (stillThere.length) return { kind: "failed", errors: stillThere };
   // However far the lines moved, a fix leaves fewer errors of this kind than before.
   const sameKind = (list: Diagnostic[]) => list.filter((d) => keyOf(d) === keyOf(target));
-  if (sameKind(errorsAfter).length >= sameKind(errorsBefore).length) return { kind: "failed", errors: sameKind(errorsAfter) };
+  if (sameKind(ownKind).length >= sameKind(ownBefore).length) return { kind: "failed", errors: sameKind(ownKind) };
   // New errors: more of a kind than there were before.
   const counts = new Map<string, number>();
   for (const d of errorsBefore) counts.set(keyOf(d), (counts.get(keyOf(d)) ?? 0) + 1);

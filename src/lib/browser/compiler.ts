@@ -2,6 +2,7 @@
 // project's hidden .typetotex folder, as the desktop app does.
 import type { BuildOutcome, Diagnostic, Engine } from "../api";
 import { explainStructure } from "./structure";
+import { figureNotes, foldClassWarnings } from "./figures";
 import { hints, locate, localize, parseLog } from "./diagnostics";
 import type { Workspace } from "./fs";
 import type { CompileJob, CompileResult, JobFile, WorkerReply } from "./tex/protocol";
@@ -117,7 +118,7 @@ export class Compiler {
     const transfer = files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
     const result = await this.run({ engine, mode: "fast", stem, entry: mainFile, files, dirs, carry: carried.map((f) => ({ ...f })) }, transfer);
     const known = new Set(handles.map((h) => h.path));
-    const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles, overrides);
+    const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles, mainFile, overrides);
     return [...hints(found), ...found];
   }
 
@@ -192,7 +193,7 @@ export class Compiler {
     }
 
     const known = new Set(handles.map((h) => h.path));
-    const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles);
+    const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles, mainFile);
     const diagnostics = [...hints(found), ...found, ...notes];
     const hasErrors = diagnostics.some((d) => d.severity === "error");
     const pdfExists = result.pdf !== null || (await ws.exists(pdfPath)) === "file";
@@ -211,14 +212,15 @@ export class Compiler {
 }
 
 /** Find the line of errors TeX reported without one, by looking in the .tex sources. Only reads them when needed. */
-async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; handle: FileSystemFileHandle }>, overrides: Record<string, string> = {}): Promise<Diagnostic[]> {
-  if (!found.some((d) => d.severity === "error")) return found;
+async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; handle: FileSystemFileHandle }>, mainFile: string, overrides: Record<string, string> = {}): Promise<Diagnostic[]> {
   const sources: Record<string, string> = {};
   for (const { path, handle } of handles) {
     if (path.endsWith(".tex")) sources[path] = overrides[path] ?? (await (await handle.getFile()).text());
   }
-  // TeX notices some mistakes far from where they are: trace them back.
-  return explainStructure(locate(found, sources), sources);
+  // TeX notices some mistakes far from where they are: trace them back. Then note figures
+  // that screen-reader users would get no description of.
+  const notes = figureNotes(sources, mainFile);
+  return [...foldClassWarnings(explainStructure(locate(found, sources), sources), notes, sources), ...notes];
 }
 
 /**

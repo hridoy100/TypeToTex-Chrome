@@ -6,7 +6,8 @@
   import ThemeSwatch from "./ThemeSwatch.svelte";
   import { COMPILE_MODES, type CompileMode } from "../compileModes";
   import type { AiProvider, AiSettings } from "../api";
-  import { BROWSER_MODELS, allowServer, deleteBrowserModel, pickModel, type Readiness } from "../ai/models";
+  import { BROWSER_MODELS, allowServer, deleteDownloaded, downloadedModels, pickModel, type Downloaded, type Readiness } from "../ai/models";
+  import { VISION_MODELS } from "../ai/vision";
 
   let { open = $bindable(false), onTexSetup }: { open?: boolean; onTexSetup: () => void } = $props();
 
@@ -53,10 +54,27 @@
     }
   }
 
-  async function removeModel() {
-    await deleteBrowserModel(ai.model).catch((e) => app.notify(String(e), "error"));
-    app.notify("The downloaded model was removed.");
-    refreshStatus();
+  // Models downloaded into this browser, and the space they take.
+  let downloads = $state<Downloaded[] | null>(null);
+  let deleting = $state<string | null>(null);
+  async function refreshDownloads() {
+    downloads = await downloadedModels().catch(() => []);
+  }
+  $effect(() => {
+    if (open) refreshDownloads();
+  });
+  async function remove(m: Downloaded) {
+    deleting = m.id;
+    try {
+      await deleteDownloaded(m.id);
+      app.notify(`${m.name} was deleted from this computer.`);
+    } catch (e) {
+      app.notify(`Couldn't delete ${m.name}: ${String(e)}`, "error");
+    } finally {
+      deleting = null;
+      refreshDownloads();
+      refreshStatus();
+    }
   }
 
   async function allow() {
@@ -175,11 +193,44 @@
       <span>Status<small>{status ? statusText(status) : "Checking…"}</small></span>
       <div class="stepper">
         {#if status?.r.state === "permission"}<button class="btn" onclick={allow}>Allow access</button>{/if}
-        {#if status?.r.state === "ready" && status.name === BROWSER_MODELS.find((m) => m.id === ai.model)?.name}<button class="btn" onclick={removeModel}>Delete download</button>{/if}
         <button class="btn" onclick={refreshStatus}>Check again</button>
       </div>
     </div>
   {/if}
+
+  {#if ai.provider === "server"}
+    <label class="row">
+      <span>Vision model name<small>For describing image figures, a model that can see, such as qwen2.5-vl-3b-instruct or gemma-3-4b-it. Leave empty to use the model above. PDF figures with words in them work with either.</small></span>
+      <input type="text" value={ai.serverVisionModel} placeholder={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverVisionModel: e.currentTarget.value.trim() })} />
+    </label>
+  {:else if ai.provider !== "off"}
+    <label class="row">
+      <span>Model for image figures<small>{ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first describe an image, after you agree; PDF figures with words in them don't need it.</small></span>
+      <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value })}>
+        {#each VISION_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
+      </select>
+    </label>
+  {/if}
+
+  <div class="row downloads">
+    <span>Downloaded models<small>Kept in Chrome's storage for this extension. Chrome's built-in model is managed by Chrome.</small></span>
+    {#if downloads === null}
+      <small class="none">Checking…</small>
+    {:else if downloads.length === 0}
+      <small class="none">None</small>
+    {/if}
+  </div>
+  {#each downloads ?? [] as m (m.id)}
+    <div class="row model">
+      <span>{m.name}<small>{m.use} · {m.size}</small></span>
+      <button class="btn" disabled={deleting !== null} onclick={() => remove(m)}>{deleting === m.id ? "Deleting…" : "Delete"}</button>
+    </div>
+  {/each}
+
+  <label class="row">
+    <span>Point out figures without a description<small>For readers using a screen reader. A Describe button drafts one, which you check before it goes in.</small></span>
+    <input type="checkbox" checked={ai.figureNotes} onchange={(e) => setAi({ figureNotes: e.currentTarget.checked })} />
+  </label>
 
   <h3>About</h3>
   <div class="row">
@@ -192,6 +243,8 @@
   h3:first-child { margin-top: 0; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--rule); }
   .row > span { color: var(--ink-soft); }
+  .row.model { border-top: none; padding: 4px 0 4px 14px; }
+  .row .none { color: var(--ink-faint); font-size: 12px; }
   .row small { display: block; font-size: 11.5px; color: var(--ink-faint); max-width: 320px; }
   .themes { padding: 8px 0; border-top: 1px solid var(--rule); }
   .label { color: var(--ink-soft); display: block; margin-bottom: 8px; }

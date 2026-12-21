@@ -8,17 +8,18 @@
   let { d, s }: { d: Diagnostic; s: FixState } = $props();
 
   const busy = $derived(["starting", "preparing", "thinking", "checking"].includes(s.phase));
+  const describing = $derived(assistant.describes(d));
   const step = $derived(
-    s.phase === "starting" ? "Reading the error…"
+    s.phase === "starting" ? (describing ? "Looking at the figure…" : "Reading the error…")
     : s.phase === "preparing" ? `Loading ${s.modelName}…`
-    : s.phase === "thinking" ? (s.attempt > 1 ? `Trying another fix with ${s.modelName}…` : `Asking ${s.modelName}…`)
-    : s.phase === "checking" ? "Checking the fix with TeX…"
+    : s.phase === "thinking" ? (describing ? `${s.modelName} is describing the figure…` : s.attempt > 1 ? `Trying another fix with ${s.modelName}…` : `Asking ${s.modelName}…`)
+    : s.phase === "checking" ? (describing ? "Checking that the document still compiles…" : "Checking the fix with TeX…")
     : "",
   );
   const percent = $derived(s.progress === null ? null : Math.round(s.progress * 100));
 </script>
 
-<div class="panel" role="region" aria-label="AI Fix">
+<div class="panel" role="region" aria-label={describing ? "Figure description" : "AI Fix"}>
   {#if busy}
     <div class="line">
       <span class="spinner"></span>
@@ -31,16 +32,16 @@
       {#if s.progressText}<p class="fine">{s.progressText}</p>{/if}
     {/if}
   {:else if s.phase === "needs-download"}
-    <p>AI Fix uses <b>{s.modelName}</b>, a small model that runs on your computer. It needs a one-time download ({s.downloadSize}). Your document never leaves this computer.</p>
+    <p>{describing ? "Describing figures" : "AI Fix"} uses <b>{s.modelName}</b>, a model that runs on your computer. It needs a one-time download ({s.downloadSize}). Your document and figures never leave this computer.</p>
     <div class="actions">
-      <button class="btn primary" onclick={() => assistant.fix(d, true)}>Download and fix</button>
+      <button class="btn primary" onclick={() => assistant.fix(d, true)}>{describing ? "Download and describe" : "Download and fix"}</button>
       <button class="btn" onclick={() => app.openSettings()}>Choose a model…</button>
       <button class="btn" onclick={() => assistant.dismiss(d)}>Not now</button>
     </div>
   {:else if s.phase === "needs-permission"}
     <p>AI Fix is set to use a model server on this computer. Chrome will ask you to let TypeToTeX reach <code>{s.message.replace("/*", "")}</code>.</p>
     <div class="actions">
-      <button class="btn primary" onclick={() => assistant.allowAndFix(d)}>Allow and fix</button>
+      <button class="btn primary" onclick={() => assistant.allowAndFix(d)}>{describing ? "Allow and describe" : "Allow and fix"}</button>
       <button class="btn" onclick={() => assistant.dismiss(d)}>Not now</button>
     </div>
   {:else if s.phase === "unavailable" || s.phase === "failed"}
@@ -54,7 +55,9 @@
     {@const p = s.proposal}
     {@const v = s.verdict}
     <div class="verdict {v.kind}">
-      {#if v.kind === "fixed"}
+      {#if describing}
+        {v.kind === "failed" ? `Not confirmed: with it, TeX reports ${v.errors[0] ? `"${v.errors[0].message}"${v.errors[0].line ? ` at line ${v.errors[0].line}` : ""}` : "a problem"}.` : v.kind === "partial" ? `The document then reports: ${v.errors[0].message}` : "Drafted by the model: read it over before applying, since you know the figure best."}
+      {:else if v.kind === "fixed"}
         Checked: with this change the error is gone.
       {:else if v.kind === "partial"}
         This removes the error, but TeX then reports: {v.errors[0].message}
@@ -62,7 +65,7 @@
         Not confirmed: TeX still reports this error with the change.
       {/if}
     </div>
-    <p class="why">{p.explanation}</p>
+    {#if p.source !== "description"}<p class="why">{p.explanation}</p>{:else if s.note}<p class="why">{s.note}</p>{/if}
     <div class="diff" aria-label="Proposed change">
       {#if p.usePackage}
         <div class="where">{app.mainFile}, preamble</div>
@@ -77,6 +80,7 @@
     <div class="actions">
       <button class="btn primary" onclick={() => assistant.apply(d)}>{v.kind === "fixed" ? "Apply" : "Apply anyway"}</button>
       <button class="btn" onclick={() => assistant.fix(d)}>Try again</button>
+      {#if describing && s.note}<button class="btn" onclick={() => assistant.fix(d, false, true)}>Look at the image instead</button>{/if}
       <button class="btn" onclick={() => assistant.dismiss(d)}>Dismiss</button>
       <span class="spacer"></span>
       <span class="fine"><Icon name="sparkle" size={12} /> {s.modelName}</span>

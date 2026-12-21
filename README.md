@@ -139,7 +139,7 @@ Choose the model in **Settings → AI assistant**. Your document stays on your c
 |---|---|---|
 | **Automatic** (default) | Chrome's built-in model if this computer has one, else a model in the browser | |
 | **Chrome's built-in model** | Gemini Nano, through Chrome's Prompt API | Needs Chrome 138 or later and a supported computer. Chrome downloads it once. |
-| **A model in the browser** | Qwen2.5 Coder 1.5B (about 900 MB) or 3B (about 1.7 GB), run on the GPU with [WebLLM](https://github.com/mlc-ai/web-llm) | Downloaded once, after you agree, and kept in the browser's cache; **Delete download** in Settings removes it. Needs WebGPU. |
+| **A model in the browser** | Qwen2.5 Coder 1.5B (about 900 MB) or 3B (about 1.7 GB), run on the GPU with [WebLLM](https://github.com/mlc-ai/web-llm) | Downloaded once, after you agree, and kept in the extension's storage. Needs WebGPU. |
 | **A model server on this computer** | Ollama, LM Studio or another OpenAI-compatible server on `localhost` | Chrome asks once for permission to reach it. For Ollama, allow the extension with `OLLAMA_ORIGINS=chrome-extension://*`. |
 
 ### How well it works
@@ -152,6 +152,29 @@ Measured with `npm run eval` (see [Build](#build)) on 35 small documents, each w
 | Qwen2.5 Coder 7B through LM Studio | 34 of 35 (12 by the built-in rules) | about 2.6 s on average (rule fixes take a fraction of a second) |
 
 The 1.5B model still misses some cases that need more than a one-line change: a whole new list around a stray `\item`, or a table row with an extra cell. When it can't find a change that compiles, AI Fix says so instead of offering a broken one. Without the rules (`&rules=off`), the 7B model fixes 6 of the 7 environment cases by itself, given the whole environment. Qwen2.5 Coder 3B and Chrome's built-in model haven't been measured yet.
+
+### Figure descriptions
+
+Readers who use a screen reader hear a figure's description, if it has one, in place of the picture. After each compile, the Problems list points out figures that have none. Their **Describe** button drafts one with the same model on your computer:
+
+- **What the model is given:** the caption, the sentences that refer to the figure (`\ref{fig:…}`), and either the figure's image or the TikZ code that draws it (in the figure or in a file it `\input`s). PDF, PNG, JPEG and SVG images are drawn at up to 1024 pixels; EPS can't be shown. For a PDF figure, the words printed in it (labels, legends, axis values) are read out of the PDF too.
+- **Where it goes:** with the ACM class, as `\Description{…}` after the caption, which the class asks for. Elsewhere, as `alt={…}` in the `\includegraphics` options, which LaTeX's tagged-PDF support reads (the built-in TeX accepts it but doesn't tag PDFs yet). A drawing-only figure outside ACM has nowhere to put one, so it isn't pointed out.
+- **Checked, not trusted:** the draft is compiled before it's shown, and it's put in only when you click **Apply**. Read it over: you know what the figure shows.
+- **Which model:** TikZ figures work with any model. So do PDF figures with words in them, such as plots from matplotlib or diagrams from draw.io: when no model that can see is ready, the usual model writes from the figure's words and caption, and the panel says so, with a **Look at the image instead** button. Other images need a model that can see:
+
+  | For image figures | Download | Notes |
+  |---|---|---|
+  | Chrome's built-in model | none | If Chrome lets it take images on your computer; used first under Automatic. |
+  | **Qwen2.5-VL 3B** in the browser (default) | about 2.6 GB | Reads labels, axes and charts well. Needs WebGPU and about 4 GB of free GPU memory. Run with [Transformers.js](https://github.com/huggingface/transformers.js). |
+  | A vision model in LM Studio or Ollama | in your server | Such as `qwen2.5-vl-3b-instruct`, `gemma-3-4b-it` or `moondream`. Enter it under **Vision model name** in Settings; AI Fix keeps using your other model. |
+
+  Choose under **Model for image figures** in Settings → AI assistant. A browser model downloads only when you first describe an image, after you agree.
+
+Turn the notes off with **Point out figures without a description** in Settings → AI assistant.
+
+### Deleting downloaded models
+
+**Settings → AI assistant → Downloaded models** lists each model downloaded into the extension, what it's for and how much space it takes, with a **Delete** button. A deleted model is downloaded again, after you agree, the next time it's needed. Chrome's built-in model belongs to Chrome, which manages it itself.
 
 ## Limits
 

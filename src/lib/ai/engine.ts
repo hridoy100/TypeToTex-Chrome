@@ -2,10 +2,12 @@
 // (ai-eval.html) both run this, so what's measured is what ships.
 import type { Diagnostic } from "../api";
 import {
-  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, isLoaded, missingFileFix, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
+  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, braceFix, applyProposal, excerpt, isLoaded, missingFileFix, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
   type Proposal, type Verdict,
 } from "./fix";
 import type { Model } from "./models";
+import { describeEdit, descriptionStyle, findFigures } from "../browser/figures";
+import { DESCRIBE_SYSTEM, cleanDescription, describePrompt, mentions, guessedLayout, unsupported, unusable, withoutLayout } from "./describe";
 
 export interface FixJob {
   target: Diagnostic;
@@ -53,6 +55,7 @@ export async function ruleStep(job: FixJob): Promise<Found | null> {
   const target = job.target;
   const rule = ruleFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
     ?? structureFix(target, target.file ? job.texts[target.file] : undefined)
+    ?? braceFix(target, target.file ? job.texts[target.file] : undefined)
     ?? missingFileFix(target, target.file ? job.texts[target.file] : undefined, job.files ?? [], job.mainFile, Object.values(job.texts));
   if (!rule) return null;
   const verdict = await check(job, rule, 0);
@@ -112,4 +115,74 @@ export async function modelStep(job: FixJob, model: Pick<Model, "chat">): Promis
     previous = { reply, error: last ? `with that change TeX reports: ${reported ?? "the same error"}` : "the change could not be applied" };
   }
   return best;
+}
+
+// ---- Describing a figure ------------------------------------------------
+
+export interface DescribeJob extends FixJob {
+  /** The figure's image, for a model that can see; null to describe a TikZ drawing. */
+  image: Blob | null;
+  /** The TikZ code that draws the figure, when it's a drawing. */
+  drawing: string | null;
+  /** The words printed in the figure, from its PDF. */
+  words?: string | null;
+  /** Told why a reply couldn't be used. */
+  onRejected?: (why: string) => void;
+}
+
+/**
+ * A description for the figure a note is about, from the caption, the sentences that refer
+ * to it and its image or drawing code, put where the document class expects it and checked
+ * to compile. Null when the model gave nothing usable.
+ */
+export async function describeStep(job: DescribeJob, model: Pick<Model, "chat">): Promise<Found | null> {
+  const d = job.target;
+  const file = d.file;
+  if (!file || !d.line) return null;
+  const source = job.texts[file] ?? "";
+  const figure = findFigures(source).find((f) => f.begin === d.line);
+  if (!figure) return null;
+  const style = descriptionStyle(job.texts[job.mainFile] ?? "");
+  const said = mentions(Object.values(job.texts), figure.label);
+  let previous: string | undefined;
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    job.onPhase?.("thinking", attempt);
+    const reply = await oneAtATime(() =>
+      model.chat({
+        system: DESCRIBE_SYSTEM,
+        user: describePrompt(figure, said, { drawing: job.drawing, image: job.image !== null, words: job.words }, previous),
+        images: job.image ? [job.image] : undefined,
+        // Low, so the model keeps to what it's shown; a second try may vary more.
+        temperature: attempt === 1 ? 0.1 : 0.5,
+        signal: job.signal,
+      }),
+    );
+    halt(job.signal);
+    let text = cleanDescription(reply);
+    // Written without seeing the figure: on the last try, sentences guessing its axes go and the
+    // rest may stay; before that, the model is asked again.
+    if (job.words && !job.image && attempt === ATTEMPTS && guessedLayout(text)) text = withoutLayout(text);
+    // With the figure's own words to check against, what it states must come from somewhere.
+    const evidence = [figure.caption ?? "", ...said, job.words ?? "", ...Object.values(job.texts)].join("\n");
+    const why = unusable(text, figure)
+      ?? (job.words || job.drawing ? unsupported(text, `${job.words ?? ""}\n${job.drawing ?? ""}\n${evidence}`) : null)
+      ?? (job.words && !job.image ? guessedLayout(text) : null);
+    if (why) {
+      previous = why;
+      job.onRejected?.(why);
+      continue;
+    }
+    const edit = describeEdit(source, figure, text, style);
+    if (!edit) return null;
+    const proposal: Proposal = {
+      file,
+      ...edit,
+      usePackage: null,
+      explanation: text,
+      source: "description",
+    };
+    const verdict = await check(job, proposal, attempt);
+    if (verdict) return { proposal, verdict, replies: attempt };
+  }
+  return null;
 }

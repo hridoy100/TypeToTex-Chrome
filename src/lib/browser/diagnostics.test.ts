@@ -114,6 +114,22 @@ Runaway argument?
     expect(locate([d], { "main.tex": "a\nThe ratio is $\\frac{1}{2$ in all cases.\nb" })[0]).toMatchObject({ file: "main.tex", line: 2 });
   });
 
+  it("finds a heading whose } is missing, and names its command", () => {
+    // TeX reads \subsection's argument with \@xdblarg, which names no command and no line.
+    const raw = String.raw`(./main.tex
+Runaway argument?
+{Online Optimization and Learning \label {sec:online} When a\ETC.
+! File ended while scanning use of \@xdblarg.
+<inserted text> 
+                \par 
+<*> main.tex
+`;
+    const src = "\\section{Intro}\nSee Section~\\ref{sec:online}.\n\\subsection{Online Optimization and Learning\n\\label{sec:online}\nWhen an admission test fails.";
+    const [d] = locate(parseLog(raw).filter((x) => x.severity === "error"), { "main.tex": src });
+    expect(d).toMatchObject({ file: "main.tex", line: 3 });
+    expect(d.message).toMatch(/^File ended while scanning use of \\subsection\./);
+  });
+
   it("leaves errors it can't place alone", () => {
     const d = { severity: "error" as const, file: null, line: null, message: "Emergency stop." };
     expect(locate([d], { "main.tex": source })).toEqual([d]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
+import { addPackage, adviceFor, braceFix, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -337,5 +337,27 @@ describe("missing files", () => {
     expect(missingFileFix(err("File `nothing-like-it.png' not found"), "x\n\\includegraphics{nothing-like-it.png}", files, "main.tex")).toBeNull();
     expect(missingFile(err("LaTeX Error: File `tikzlibrarymagic.code.tex' not found."))).toBe("tikzlibrarymagic.code.tex");
     expect(missingFile(err("LaTeX Error: File `nosuch.sty' not found."))).toBeNull();
+  });
+});
+
+describe("braceFix", () => {
+  const err = (line: number, message: string) => ({ severity: "error" as const, file: "main.tex", line, message });
+
+  it("closes a heading at the end of its line", () => {
+    const src = "\\section{Intro}\n\\subsection{Online Optimization and Learning % note\n\\label{sec:online}";
+    const p = braceFix(err(2, 'File ended while scanning use of \\subsection. (near "{Online")'), src)!;
+    expect(p.replacement).toEqual(["\\subsection{Online Optimization and Learning} % note"]);
+    expect(p.explanation).toContain("end of the file");
+  });
+
+  it("closes a file name at its first space", () => {
+    const src = "  \\includegraphics[width=\\linewidth]{fig/tsn-layer.png\n  \\caption{x}";
+    const p = braceFix(err(1, "Paragraph ended before \\includegraphics was complete."), src)!;
+    expect(p.replacement).toEqual(["  \\includegraphics[width=\\linewidth]{fig/tsn-layer.png}"]);
+  });
+
+  it("leaves a balanced line and other commands to the model", () => {
+    expect(braceFix(err(1, "File ended while scanning use of \\section."), "\\section{Intro}")).toBeNull();
+    expect(braceFix(err(1, "File ended while scanning use of \\textbf."), "\\textbf{bold words")).toBeNull();
   });
 });

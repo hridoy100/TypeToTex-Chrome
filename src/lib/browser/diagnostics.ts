@@ -226,15 +226,24 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function locate(diagnostics: Diagnostic[], sources: Record<string, string>): Diagnostic[] {
   return diagnostics.map((d) => {
     if (d.severity !== "error") return d;
-    const m = /use of (\\[A-Za-z@]+|\\.)\s*\.?\s*\(near "(.*)"\)$/.exec(d.message) ?? /before (\\[A-Za-z@]+)\s+was complete\.?\s*\(near "(.*)"\)$/.exec(d.message);
+    const m = /use of (\\[A-Za-z@]+|\\.|a command's argument)\s*\.?\s*\(near "(.*)"\)$/.exec(d.message) ?? /before (\\[A-Za-z@]+)\s+was complete\.?\s*\(near "(.*)"\)$/.exec(d.message);
     if (!m) return d;
     const [, cmd, text] = m;
+    // \@xdblarg (shown as "a command's argument") reads the argument of \section, \subsection,
+    // \caption and others: any command can be the one, and the source says which.
+    const anyCmd = !cmd.startsWith("\\");
     // TeX prints the argument as tokens: up to the first control sequence or \par, it's the source text.
     const start = text.split(/\s\\|\\par\b/)[0].trim().slice(0, 40);
     if (!start) return d;
     const words = start.split(/\s+/).map(escapeRe).join("\\s+");
     // The command followed by the text; else the text alone, which is where a later argument ran away (\frac{1}{2$).
-    const patterns = [new RegExp(`${escapeRe(cmd)}\\s*(?:\\[[^\\]]*\\]\\s*)?${words}`, "g"), new RegExp(words, "g")];
+    const command = anyCmd ? "\\\\[A-Za-z@]+\\*?" : escapeRe(cmd);
+    const patterns = [new RegExp(`${command}\\s*(?:\\[[^\\]]*\\]\\s*)?${words}`, "g"), new RegExp(words, "g")];
+    // Name the command the argument belongs to, once it's found.
+    const named = (found: RegExpMatchArray | null, at: Diagnostic): Diagnostic => {
+      const used = anyCmd && found ? /^\\[A-Za-z@]+\*?/.exec(found[0])?.[0] : undefined;
+      return used ? { ...at, message: at.message.replace("a command's argument", used) } : at;
+    };
     const lineAt = (source: string, index: number) => source.slice(0, index).split("\n").length;
 
     if (d.line !== null && d.file && sources[d.file] !== undefined) {
@@ -244,16 +253,16 @@ export function locate(diagnostics: Diagnostic[], sources: Record<string, string
       const source = sources[d.file];
       const swallowed = text.slice(text.indexOf(start)).replace(/\\ETC\.?$/, "").replace(/\s+/g, "");
       for (const pattern of patterns) {
-        let best: { line: number; score: number } | null = null;
+        let best: { line: number; score: number; found: RegExpMatchArray } | null = null;
         for (const found of source.matchAll(pattern)) {
           const line = lineAt(source, found.index ?? 0);
           if (line > d.line) break;
           const after = source.slice((found.index ?? 0) + found[0].indexOf(start.split(/\s+/)[0])).replace(/%[^\n]*/g, "").replace(/\s+/g, "");
           let score = 0;
           while (score < swallowed.length && after[score] === swallowed[score]) score++;
-          if (!best || score >= best.score) best = { line, score };
+          if (!best || score >= best.score) best = { line, score, found };
         }
-        if (best) return { ...d, line: best.line };
+        if (best) return named(best.found, { ...d, line: best.line });
       }
       return d;
     }
@@ -263,7 +272,7 @@ export function locate(diagnostics: Diagnostic[], sources: Record<string, string
       for (const file of files) {
         pattern.lastIndex = 0;
         const found = pattern.exec(sources[file]);
-        if (found) return { ...d, file, line: lineAt(sources[file], found.index) };
+        if (found) return named(found, { ...d, file, line: lineAt(sources[file], found.index) });
       }
     }
     return d;
