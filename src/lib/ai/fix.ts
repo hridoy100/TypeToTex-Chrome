@@ -205,6 +205,98 @@ export function structureFix(d: Diagnostic, source: string | undefined): Proposa
   };
 }
 
+// ---- TikZ libraries --------------------------------------------------
+
+/** TikZ keys, shapes and arrow tips, and the library that defines them. */
+const TIKZ_KEYS: Array<[RegExp, string]> = [
+  [/^(above|below|left|right)( (left|right))?$|^on grid$|^base (left|right)$|^mid (left|right)$/, "positioning"],
+  [/^(diamond|trapezium|regular polygon|regular polygon sides|star|star points|cylinder|semicircle|isosceles triangle|kite|dart|circular sector)$/, "shapes.geometric"],
+  [/^(rounded rectangle|chamfered rectangle|cross out|strike out|ellipse split)$/, "shapes.misc"],
+  [/^(rectangle split|rectangle split parts|circle split|circle solidus|rectangle split horizontal)$/, "shapes.multipart"],
+  [/^(single arrow|double arrow|arrow box)$/, "shapes.arrows"],
+  [/^(cloud|starburst|signal|tape|magnetic tape|cloud puffs)$/, "shapes.symbols"],
+  [/^(rectangle callout|ellipse callout|cloud callout|callout absolute pointer|callout relative pointer)$/, "shapes.callouts"],
+  [/^fit$/, "fit"],
+  [/^(on background layer|show background rectangle|background rectangle|framed)$/, "backgrounds"],
+  [/^(matrix of nodes|matrix of math nodes)$/, "matrix"],
+  [/^(drop shadow|circular drop shadow|copy shadow|double copy shadow)$/, "shadows"],
+  [/^(pattern|pattern color)$/, "patterns"],
+  [/^(fill opacity fade|path fading|fit fading)$/, "fadings"],
+  [/^(mindmap|concept|concept color|grow cyclic)$/, "mindmap"],
+  [/^(spy using outlines|spy using overlays|magnification|spy)$/, "spy"],
+  [/^(through)$/, "through"],
+  [/^(intersection|name intersections|name path)$/, "intersections"],
+  [/^(automata|state|initial|accepting|initial text)$/, "automata"],
+  [/^(-?stealth'|latex'|triangle 45|triangle 60|triangle 90)$/, "arrows"],
+];
+
+const ARROWS_META = /^(Stealth|Latex|Triangle|Kite|Square|Circle|Diamond|Ellipse|To|Bar|Hooks|Straight Barb|Arc Barb|Tee Barb|Classical TikZ Rightarrow|Computer Modern Rightarrow|Rays|Bracket|Parenthesis)$/;
+
+/** The TikZ library an error says is missing, from TikZ's own wording. */
+export function missingTikzLibrary(d: Diagnostic): string | null {
+  const m = d.message;
+  // "right=2cm of a": without positioning, "of" is read as maths.
+  if (/Unknown operator `o' or `of'/.test(m)) return "positioning";
+  const decoration = /I do not know the decoration `([^']+)'/.exec(m);
+  if (decoration) {
+    const name = decoration[1];
+    if (/^(brace|ticks|expanding waves|waves|border|show path construction|crosses|triangles)$/.test(name)) return "decorations.pathreplacing";
+    if (/^(zigzag|saw|random steps|straight zigzag|bent|snake|coil|bumps)$/.test(name)) return "decorations.pathmorphing";
+    if (/^(text along path)$/.test(name)) return "decorations.text";
+    if (/^(markings)$/.test(name)) return "decorations.markings";
+    return null;
+  }
+  if (/I do not know the key '\/tikz\/decoration\/|key '\/tikz\/postaction'/.test(m)) return null;
+  const tip = /Unknown arrow tip kind '([^']+)'/.exec(m);
+  if (tip) return ARROWS_META.test(tip[1].trim()) ? "arrows.meta" : null;
+  const shape = /I do not know the shape `([^']+)'|No shape named `([^']+)' is known|Unknown shape ``([^']+?)\.?''/.exec(m);
+  const key = /I do not know the key '\/tikz\/([^'=]+?)'/.exec(m);
+  const name = (shape?.[1] ?? shape?.[2] ?? shape?.[3] ?? key?.[1])?.trim();
+  if (!name) return null;
+  for (const [re, lib] of TIKZ_KEYS) if (re.test(name)) return lib;
+  return null;
+}
+
+/** TikZ libraries a source loads. */
+export function loadedTikzLibraries(source: string): string[] {
+  const out: string[] = [];
+  for (const m of stripComments(source).matchAll(/\\use(?:tikz|pgf)library\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) {
+    out.push(...m[1].split(",").map((s) => s.trim()).filter(Boolean));
+  }
+  return out;
+}
+
+/** Load the TikZ library an error says is missing: after the other libraries, else after TikZ. */
+export function tikzLibraryFix(d: Diagnostic, mainFile: string, mainSource: string, otherSources: string[] = []): Proposal | null {
+  const lib = missingTikzLibrary(d);
+  if (!lib) return null;
+  if ([mainSource, ...otherSources].flatMap(loadedTikzLibraries).includes(lib)) return null;
+  const lines = mainSource.split("\n");
+  const begin = lines.findIndex((l) => /^\s*\\begin\s*\{document\}/.test(l));
+  if (begin < 0) return null;
+  const last = (re: RegExp) => {
+    for (let i = begin - 1; i >= 0; i--) if (re.test(lines[i].replace(/(^|[^\\])%.*$/, "$1"))) return i;
+    return -1;
+  };
+  // 0-based line to insert after: the last \usetikzlibrary, else the line loading TikZ.
+  let after = last(/\\usetikzlibrary/);
+  if (after < 0) after = last(/\\usepackage\s*(\[[^\]]*\])?\s*\{[^}]*\b(tikz|pgfplots|circuitikz|tikz-cd|pgf)\b/);
+  if (after < 0) after = begin - 1;
+  const why = /`of'/.test(d.message)
+    ? `"right=… of a" and the like come from TikZ's positioning library, which the document doesn't load: without it, "of" is read as maths.`
+    : `This comes from TikZ's ${lib} library, which the document doesn't load.`;
+  return {
+    file: mainFile,
+    start: after + 2,
+    end: after + 1,
+    original: [],
+    replacement: [`\\usetikzlibrary{${lib}}`],
+    usePackage: null,
+    explanation: `${why} Adds \\usetikzlibrary{${lib}} to the preamble.`,
+    source: "rule",
+  };
+}
+
 // ---- A missing } where the argument is plain to see -------------------
 
 /** Commands whose argument is one line of text: a heading, a label or a reference. */

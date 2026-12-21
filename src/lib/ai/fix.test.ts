@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, adviceFor, braceFix, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
+import { addPackage, adviceFor, braceFix, missingTikzLibrary, tikzLibraryFix, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -359,5 +359,31 @@ describe("braceFix", () => {
   it("leaves a balanced line and other commands to the model", () => {
     expect(braceFix(err(1, "File ended while scanning use of \\section."), "\\section{Intro}")).toBeNull();
     expect(braceFix(err(1, "File ended while scanning use of \\textbf."), "\\textbf{bold words")).toBeNull();
+  });
+});
+
+describe("tikzLibraryFix", () => {
+  const err = (message: string) => ({ severity: "error" as const, file: "new.tex", line: 8, message });
+  const doc = "\\documentclass{acmart}\n\\usepackage{tikz}\n\\begin{document}\nx\n\\end{document}";
+
+  it("knows which library an error needs", () => {
+    expect(missingTikzLibrary(err("Package PGF Math Error: Unknown operator `o' or `of' (in '2cm of a').")) ).toBe("positioning");
+    expect(missingTikzLibrary(err("Package pgfkeys Error: I do not know the key '/tikz/diamond' and I am going to ignore it. Perhaps you misspelled it."))).toBe("shapes.geometric");
+    expect(missingTikzLibrary(err("Package pgf Error: Unknown arrow tip kind 'Stealth'."))).toBe("arrows.meta");
+    expect(missingTikzLibrary(err("Package tikz Error: Unknown shape ``cylinder.'' Using ``rectangle'' instead."))).toBe("shapes.geometric");
+    expect(missingTikzLibrary(err("Package pgfkeys Error: I do not know the key '/tikz/fit' with value '(a)(b)' and I am going to ignore it."))).toBe("fit");
+    expect(missingTikzLibrary(err("Package pgfkeys Error: I do not know the key '/tikz/bluee' and I am going to ignore it."))).toBeNull();
+  });
+
+  it("loads it after TikZ", () => {
+    const p = tikzLibraryFix(err("Package PGF Math Error: Unknown operator `o' or `of' (in '2cm of a')."), "new.tex", doc)!;
+    expect(p).toMatchObject({ file: "new.tex", start: 3, end: 2, replacement: ["\\usetikzlibrary{positioning}"] });
+    expect(applyProposal(p, "new.tex", { "new.tex": doc })!["new.tex"]).toBe("\\documentclass{acmart}\n\\usepackage{tikz}\n\\usetikzlibrary{positioning}\n\\begin{document}\nx\n\\end{document}");
+  });
+
+  it("goes after the libraries already loaded, and not again if one has it", () => {
+    const withLibs = "\\documentclass{article}\n\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta, calc}\n\\begin{document}\n\\end{document}";
+    expect(tikzLibraryFix(err("Unknown operator `o' or `of'"), "main.tex", withLibs)).toMatchObject({ start: 4, end: 3 });
+    expect(tikzLibraryFix(err("Unknown operator `o' or `of'"), "main.tex", withLibs.replace("calc", "calc,positioning"))).toBeNull();
   });
 });
