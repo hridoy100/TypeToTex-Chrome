@@ -1,3 +1,5 @@
+![TypeToTeX Web Extension compiling LaTeX in the browser and jumping from the PDF to the source](docs/web-extension-red.svg)
+
 <p align="center">
   <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip"><img src="docs/download/extension.svg" alt="Download TypeToTeX for Browser (extension)" width="420"></a>
 </p>
@@ -20,7 +22,7 @@ This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy10
 
 ## See it in action
 
-https://github.com/user-attachments/assets/63062ced-d328-40c8-ba5c-0b421fd2e91a
+https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 
 ## What it does
 
