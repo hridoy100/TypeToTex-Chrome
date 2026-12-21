@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import TexSetup from "./TexSetup.svelte";
   import Sheet from "./Sheet.svelte";
   import { app } from "../store.svelte";
   import type { Engine, Entry } from "../api";
@@ -7,7 +9,25 @@
   import { COMPILE_MODES, type CompileMode } from "../compileModes";
   import SoundSettings from "./SoundSettings.svelte";
 
-  let { open = $bindable(false), onTexSetup }: { open?: boolean; onTexSetup: () => void } = $props();
+  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let aboutOpen = $state(false);
+  let generalPanel: HTMLDivElement;
+  let aboutButton: HTMLButtonElement;
+  let scrollTop = 0;
+
+  function showAbout() {
+    scrollTop = generalPanel.scrollTop;
+    open = false;
+    aboutOpen = true;
+  }
+
+  async function backToSettings() {
+    aboutOpen = false;
+    open = true;
+    await tick();
+    generalPanel.scrollTop = scrollTop;
+    aboutButton.focus({ preventScroll: true });
+  }
 
   const sections = ["General", "Sounds"] as const;
   let section = $state<(typeof sections)[number]>("General");
@@ -35,6 +55,8 @@
   ];
 </script>
 
+<TexSetup bind:open={aboutOpen} onBack={backToSettings} />
+
 <Sheet title="Settings" bind:open width={600}>
   {#snippet tabs()}
     <div class="sections" role="tablist" aria-label="Settings">
@@ -46,7 +68,7 @@
     </div>
   {/snippet}
 
-  <div role="tabpanel" id="settings-panel-General" aria-labelledby="settings-tab-General" hidden={section !== "General"}>
+  <div bind:this={generalPanel} role="tabpanel" id="settings-panel-General" aria-labelledby="settings-tab-General" hidden={section !== "General"}>
     <h3>Appearance</h3>
     <div class="row">
       <span>Theme</span>
@@ -116,7 +138,7 @@
 
     <div class="row">
       <span>TeX<small>TeX Live 2023 runs inside Chrome. Nothing is installed or uploaded.</small></span>
-      <button class="btn" onclick={() => { open = false; onTexSetup(); }}>About the built-in TeX…</button>
+      <button bind:this={aboutButton} class="btn" onclick={showAbout}>About the built-in TeX…</button>
     </div>
 
     <h3>About</h3>

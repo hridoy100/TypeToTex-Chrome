@@ -302,7 +302,7 @@
 <CommandPalette bind:open={paletteOpen} {actions} />
 <TexSetup bind:open={texSetupOpen} />
 <NewProject bind:open={newProjectOpen} />
-<SettingsSheet bind:open={settingsOpen} onTexSetup={() => (texSetupOpen = true)} />
+<SettingsSheet bind:open={settingsOpen} />
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }
