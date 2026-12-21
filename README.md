@@ -18,8 +18,6 @@
 
 This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy100/TypeToTeX): the same editor, with the desktop app's backend rebuilt for the browser.
 
-![TypeToTeX: LaTeX source on the left, the compiled PDF on the right](docs/screenshots/editor.jpg)
-
 ## See it in action
 
 https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
