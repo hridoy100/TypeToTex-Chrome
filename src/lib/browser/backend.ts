@@ -15,7 +15,7 @@ const MAX_INDEX_BYTES = 2 * 1024 * 1024;
 
 export const DEFAULT_SETTINGS: Settings = {
   recentProjects: [],
-  theme: "system",
+  theme: "white",
   editorFontSize: 14,
   wordWrap: true,
   compileOnSave: true,
@@ -24,6 +24,12 @@ export const DEFAULT_SETTINGS: Settings = {
   layout: "side",
   split: 0.5,
   pdfDark: true,
+  soundTyping: false,
+  soundKeyboard: "clicky",
+  soundSuccess: false,
+  soundError: false,
+  soundMilestones: false,
+  soundVolume: 0.6,
 };
 
 // ---- Settings ---------------------------------------------------------

@@ -3,6 +3,8 @@ import { api, type GitHubStatus, type SyncReport, type BuildOutcome, type Engine
 import { isEditable, isWithin, movedPath, viewKind } from "./paths";
 import { clampSplit, isLayout } from "./layout";
 import { effectiveMode, isCompileMode, type CompileMode } from "./compileModes";
+import { keySound, play, setKeyboard, setVolume, WordCounter } from "./sounds";
+import { keyboardById } from "./keyboards";
 
 interface Buffer {
   text: string;
@@ -17,7 +19,7 @@ class AppStore {
   active = $state<string | null>(null);
   openPaths = $state<string[]>([]);
   buffers = $state<Record<string, Buffer>>({});
-  settings = $state<Settings>({ recentProjects: [], theme: "system", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true });
+  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundVolume: 0.6 });
   /** The document that gets compiled (the one with \documentclass). */
   mainFile = $state<string | null>(null);
   /** Engine chosen for this project; null follows % !TeX program, else pdfLaTeX. */
@@ -75,12 +77,18 @@ class AppStore {
     if (s) {
       const old = s as Settings & { quickCompile?: boolean };
       const compileMode = isCompileMode(s.compileMode) ? s.compileMode : old.quickCompile ? "draft" : "full";
-      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true };
+      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true,
+        soundTyping: !!s.soundTyping, soundKeyboard: keyboardById(s.soundKeyboard ?? "").id, soundSuccess: !!s.soundSuccess, soundError: !!s.soundError, soundMilestones: !!s.soundMilestones,
+        soundVolume: typeof s.soundVolume === "number" ? Math.min(1, Math.max(0, s.soundVolume)) : 0.6 };
+      setVolume(this.settings.soundVolume);
+      setKeyboard(this.settings.soundKeyboard);
     }
   }
 
   async updateSettings(patch: Partial<Settings>) {
     this.settings = { ...this.settings, ...patch };
+    if (patch.soundVolume !== undefined) setVolume(patch.soundVolume);
+    if (patch.soundKeyboard) setKeyboard(patch.soundKeyboard);
     await this.attempt(() => api.saveSettings($state.snapshot(this.settings)));
   }
 
@@ -222,6 +230,7 @@ class AppStore {
         return;
       }
       this.outcome = outcome;
+      if (!outcome.cancelled) this.compileSound(outcome.ok);
       if (outcome.pdf && !outcome.cancelled) {
         const bytes = await this.attempt(() => api.readBinary(outcome.pdf!));
         if (bytes) this.pdf = bytes;
@@ -232,6 +241,30 @@ class AppStore {
     if (this.rebuildQueued) {
       this.rebuildQueued = false;
       this.compile(this.queuedMode);
+    }
+  }
+
+  private lastBuildFailed = false;
+  private words = new WordCounter(100);
+
+  /** A chime for a working build (a brighter one when it fixes errors), a soft tone for errors. */
+  private compileSound(ok: boolean) {
+    if (ok && this.settings.soundSuccess) play(this.lastBuildFailed ? "fixed" : "success");
+    if (!ok && this.settings.soundError) play("error");
+    this.lastBuildFailed = !ok;
+  }
+
+  /** Called for each key pressed in the editor: typing sounds and word milestones. */
+  typed(e: KeyboardEvent) {
+    const s = this.settings;
+    if (s.soundTyping) {
+      const kind = keySound(e);
+      if (kind) play(kind, e.key.toLowerCase());
+    }
+    const reached = this.words.key(e);
+    if (reached && s.soundMilestones) {
+      play("milestone");
+      this.notify(`${reached} words written this session. Keep going!`);
     }
   }
 
