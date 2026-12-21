@@ -205,6 +205,113 @@ export function structureFix(d: Diagnostic, source: string | undefined): Proposa
   };
 }
 
+// ---- Missing files ------------------------------------------------------
+
+const MISSING_FILE = /File `([^']+)' not found/;
+const IMAGE_EXTENSIONS = [".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg"];
+
+/** The file a "File `x' not found" error names, unless it's a package or class (a different problem). */
+export function missingFile(d: Diagnostic): string | null {
+  const name = MISSING_FILE.exec(d.message)?.[1] ?? null;
+  return name && !/\.(sty|cls|clo|def|cfg|fd)$/.test(name) ? name : null;
+}
+
+const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const dirName = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+const stem = (name: string) => (/\.[A-Za-z0-9]+$/.test(name) ? name.slice(0, name.lastIndexOf(".")) : name);
+const extension = (name: string) => (/\.[A-Za-z0-9]+$/.test(name) ? name.slice(name.lastIndexOf(".")).toLowerCase() : "");
+
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Project files that may be the one TeX couldn't find, best first: the same name in another
+ * folder, the same name with another image extension, or a name a typo apart. Among several,
+ * a folder the document already takes files from comes first.
+ */
+export function fileCandidates(wanted: string, files: string[], texts: string[] = []): string[] {
+  const want = baseName(wanted).toLowerCase();
+  const wantStem = stem(want);
+  const wantExt = extension(want);
+  const sameKind = (f: string) => {
+    const ext = extension(f);
+    return !wantExt || ext === wantExt || (IMAGE_EXTENSIONS.includes(wantExt) && IMAGE_EXTENSIONS.includes(ext));
+  };
+  const score = (f: string): number | null => {
+    const name = baseName(f).toLowerCase();
+    if (name === want) return 0;
+    if (!sameKind(f)) return null;
+    if (stem(name) === wantStem) return 1;
+    const far = editDistance(stem(name), wantStem);
+    return far <= Math.max(1, Math.floor(wantStem.length / 8)) ? 1 + far : null;
+  };
+  // Folders the document already uses, from paths in \includegraphics, \input and the like.
+  const used = new Map<string, number>();
+  for (const text of texts) {
+    for (const m of stripComments(text).matchAll(/\\(?:includegraphics|input|include|includesvg|includepdf)\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)) {
+      const dir = dirName(m[1].trim());
+      if (dir) used.set(dir, (used.get(dir) ?? 0) + 1);
+    }
+  }
+  return files
+    .map((f) => ({ f, s: score(f) }))
+    .filter((c): c is { f: string; s: number } => c.s !== null && c.f !== wanted)
+    .sort((a, b) => a.s - b.s || (used.get(dirName(b.f)) ?? 0) - (used.get(dirName(a.f)) ?? 0) || a.f.localeCompare(b.f))
+    .map((c) => c.f);
+}
+
+/** A path as the document should write it: relative to the main file's folder. */
+function relativeTo(mainFile: string, path: string): string {
+  const base = dirName(mainFile);
+  if (!base) return path;
+  const from = base.split("/");
+  const to = path.split("/");
+  let same = 0;
+  while (same < from.length && same < to.length - 1 && from[same] === to[same]) same++;
+  return [...Array(from.length - same).fill(".."), ...to.slice(same)].join("/");
+}
+
+/**
+ * For a file TeX couldn't find, the same file found elsewhere in the project, written into
+ * the line that asked for it. Null when no project file fits: the model can't know better.
+ */
+export function missingFileFix(d: Diagnostic, source: string | undefined, files: string[], mainFile: string, texts: string[] = []): Proposal | null {
+  const wanted = missingFile(d);
+  if (!wanted || !d.file || !d.line || source === undefined) return null;
+  const lines = source.split("\n");
+  const line = lines[d.line - 1] ?? "";
+  // The argument as written: with or without its extension.
+  const args = [...line.matchAll(/\{([^{}]+)\}/g)].map((m) => ({ text: m[1], at: (m.index ?? 0) + 1 }));
+  const written = args.find((a) => a.text.trim() === wanted) ?? args.find((a) => stem(a.text.trim()) === stem(wanted)) ?? args.find((a) => baseName(stem(a.text.trim())) === baseName(stem(wanted)));
+  if (!written) return null;
+  const candidates = fileCandidates(wanted, files, texts);
+  if (!candidates.length) return null;
+  const found = candidates[0];
+  let path = relativeTo(mainFile, found);
+  // Keep the extension off if the document left it off and TeX's default finds it.
+  if (!extension(written.text.trim()) && [...IMAGE_EXTENSIONS, ".tex"].includes(extension(found))) path = stem(path);
+  const fixed = line.slice(0, written.at) + path + line.slice(written.at + written.text.length);
+  const others = candidates.slice(1, 3);
+  const what = baseName(found) === baseName(wanted) ? `is at ${found}` : `isn't in the project; the closest file is ${found}`;
+  return {
+    file: d.file,
+    start: d.line,
+    end: d.line,
+    original: [line],
+    replacement: [fixed],
+    usePackage: null,
+    explanation: `${baseName(wanted)} ${what}.${others.length ? ` Other files that might be meant: ${others.join(", ")}.` : ""}`,
+    source: "rule",
+  };
+}
+
 /** The lines a model needs to see for a structure problem: the whole environment, up to where it broke. */
 export function structureExcerpt(d: Diagnostic, source: string): Excerpt | null {
   const problem = parseProblem(d.message);

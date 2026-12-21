@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
+import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -297,5 +297,45 @@ describe("structure fixes", () => {
     lines.splice(6, 0, "\\end{figure}");
     const p = proposalsFromReply(parseReply("```latex\n" + lines.join("\n") + "\n```\nExplanation: closes it.")!, "main.tex", ex, d.line).at(-1)!;
     expect(p).toMatchObject({ start: 7, end: 6, original: [], replacement: ["\\end{figure}"] });
+  });
+});
+
+describe("missing files", () => {
+  const files = ["main.tex", "references.bib", "fig/three-levels-of-change.png", "fig/tsn-layer.png", "tikz/taxonomy.tikz", "fig/old/three-levels-of-change.png"];
+  const err = (message: string, line = 2): Diagnostic => ({ severity: "error", file: "main.tex", line, message });
+
+  it("finds the file in the folder the project has, not one the model invents (seen with Chrome's built-in model)", () => {
+    const source = "\\begin{figure}\n  \\includegraphics[width=0.7\\linewidth]{three-levels-of-change.png}\n\\end{figure}";
+    const p = missingFileFix(err("Package pdftex.def Error: File `three-levels-of-change.png' not found: using draft setting."), source, files, "main.tex", [source, "\\includegraphics{fig/tsn-layer.png}"])!;
+    expect(p.replacement).toEqual(["  \\includegraphics[width=0.7\\linewidth]{fig/three-levels-of-change.png}"]);
+    expect(p.explanation).toBe("three-levels-of-change.png is at fig/three-levels-of-change.png. Other files that might be meant: fig/old/three-levels-of-change.png.");
+  });
+
+  it("prefers the folder the document already takes files from", () => {
+    expect(fileCandidates("a.png", ["x/a.png", "fig/a.png"], ["\\includegraphics{fig/b.png}"])[0]).toBe("fig/a.png");
+  });
+
+  it("fixes a typo in the name, and keeps a left-off extension off", () => {
+    const source = "x\n\\includegraphics{tsn_layer}";
+    const p = missingFileFix(err("Package pdftex.def Error: File `tsn_layer' not found: using draft setting."), source, files, "main.tex")!;
+    expect(p.replacement).toEqual(["\\includegraphics{fig/tsn-layer}"]);
+    expect(p.explanation).toContain("isn't in the project; the closest file is fig/tsn-layer.png");
+  });
+
+  it("finds an \\input file TeX names with an extension it added", () => {
+    const source = "x\n\\input{taxonomy.tikz}";
+    expect(missingFileFix(err("LaTeX Error: File `taxonomy.tikz' not found."), source, files, "main.tex")!.replacement).toEqual(["\\input{tikz/taxonomy.tikz}"]);
+  });
+
+  it("writes the path relative to the main file's folder", () => {
+    const source = "x\n\\includegraphics{tsn-layer.png}";
+    const p = missingFileFix({ ...err("File `tsn-layer.png' not found"), file: "paper/main.tex" }, source, ["paper/main.tex", "fig/tsn-layer.png"], "paper/main.tex")!;
+    expect(p.replacement).toEqual(["\\includegraphics{../fig/tsn-layer.png}"]);
+  });
+
+  it("offers nothing when no project file fits, and leaves packages to the package rules", () => {
+    expect(missingFileFix(err("File `nothing-like-it.png' not found"), "x\n\\includegraphics{nothing-like-it.png}", files, "main.tex")).toBeNull();
+    expect(missingFile(err("LaTeX Error: File `tikzlibrarymagic.code.tex' not found."))).toBe("tikzlibrarymagic.code.tex");
+    expect(missingFile(err("LaTeX Error: File `nosuch.sty' not found."))).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
 // every proposal is typeset once in memory to check it before it's offered.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
-import { applyProposal, fixable, preambleInputs, type Proposal, type Verdict } from "./fix";
+import { applyProposal, fixable, missingFile, preambleInputs, type Proposal, type Verdict } from "./fix";
 import { modelStep, ruleStep, type FixJob } from "./engine";
 import { allowServer, pickModel, type Model } from "./models";
 
@@ -103,6 +103,7 @@ class Assistant {
       target: d,
       mainFile: main,
       texts,
+      files: app.filePaths(),
       before: app.outcome?.diagnostics ?? [],
       checkBuild: (changes) => api.checkFix(main, engine, changes),
       signal,
@@ -112,6 +113,10 @@ class Assistant {
     // 1. Errors with a sure answer, such as a missing package, need no model.
     const rule = await ruleStep(job);
     if (rule) return this.set(key, { phase: "done", proposal: rule.proposal, verdict: rule.verdict, modelName: "Built-in rule" });
+
+    // A file that isn't in the project: a model would only guess at a path.
+    const wanted = missingFile(d);
+    if (wanted) return this.set(key, { phase: "failed", message: `There's no file like ${wanted} in this project. Upload it (Files → Upload), or correct its name in the document.` });
 
     // 2. Ask the language model, which needs to know where the error is.
     if (!d.file || !d.line) return this.set(key, { phase: "failed", message: "This error doesn't say where it is, so there's nothing to show the model." });

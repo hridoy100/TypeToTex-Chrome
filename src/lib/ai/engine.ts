@@ -2,7 +2,7 @@
 // (ai-eval.html) both run this, so what's measured is what ships.
 import type { Diagnostic } from "../api";
 import {
-  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, isLoaded, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
+  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, isLoaded, missingFileFix, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
   type Proposal, type Verdict,
 } from "./fix";
 import type { Model } from "./models";
@@ -12,6 +12,8 @@ export interface FixJob {
   mainFile: string;
   /** Current text of the target's file and of the main document. */
   texts: Record<string, string>;
+  /** Every file in the project, for errors about files that can't be found. */
+  files?: string[];
   /** Every problem of the build that failed. */
   before: Diagnostic[];
   /** Typeset with these files replaced, in memory; returns the problems. */
@@ -50,7 +52,8 @@ export async function ruleStep(job: FixJob): Promise<Found | null> {
   const others = Object.entries(job.texts).filter(([path]) => path !== job.mainFile).map(([, text]) => text);
   const target = job.target;
   const rule = ruleFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
-    ?? structureFix(target, target.file ? job.texts[target.file] : undefined);
+    ?? structureFix(target, target.file ? job.texts[target.file] : undefined)
+    ?? missingFileFix(target, target.file ? job.texts[target.file] : undefined, job.files ?? [], job.mainFile, Object.values(job.texts));
   if (!rule) return null;
   const verdict = await check(job, rule, 0);
   // A new error after it (say, an image file that's missing) is a separate problem: still offer it.

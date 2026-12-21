@@ -130,6 +130,7 @@ Some mistakes TeX notices far from where they are. Without its `\end{figure}`, a
 
 - **Environments:** it follows the `\begin`/`\end` pairs and lists first the one that's never closed (or closed without being opened), at its own line. TeX's later errors point back to it.
 - **Where the missing line goes:** decided from what the environment can hold. A figure holds lines such as `\centering`, `\caption` and `\label`; it ends before a blank line, comment, section or paragraph of text that follows. A list ends after its last `\item`. TeX's check confirms the choice, and if it fails, the model is shown the whole environment and asked where it ends.
+- **Files:** for an image or `\input` file TeX can't find, AI Fix looks in the project for it: the same name in another folder (`fig/` rather than the top), another image extension, or a name a typo apart. It prefers folders the document already uses. If nothing fits, it says so rather than guessing a path.
 - **Misspellings:** a misspelled `\begin` or `\end` (`\beign{center}`) is left to the usual fix, which corrects the spelling.
 
 Choose the model in **Settings → AI assistant**. Your document stays on your computer with every option:

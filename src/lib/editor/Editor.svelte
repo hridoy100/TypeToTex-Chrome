@@ -2,7 +2,8 @@
   import { textChanges } from "./diff";
   import { onMount } from "svelte";
   import { EditorState, EditorSelection, Compartment, StateEffect, StateField, type Extension } from "@codemirror/state";
-  import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
+  import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
+  import { activeLine } from "./activeLine";
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
   import { bracketMatching, indentOnInput } from "@codemirror/language";
   import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
@@ -46,7 +47,7 @@
     return [
       lineNumbers(),
       highlightActiveLineGutter(),
-      highlightActiveLine(),
+      activeLine,
       drawSelection(),
       multipleCursors,
       history(),
