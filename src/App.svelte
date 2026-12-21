@@ -132,7 +132,7 @@
   const dark = $derived(app.settings.theme === "dark" || (app.settings.theme === "system" && systemDark));
 
   $effect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : app.settings.theme === "white" ? "white" : "light";
+    document.documentElement.dataset.theme = dark ? "dark" : app.settings.theme === "light" ? "light" : "white";
   });
 
   onMount(() => {
@@ -149,13 +149,13 @@
     };
   });
 
-  // The moon/sun button goes back to whichever light theme (White or Paper) was used last.
+  // The moon/sun button goes back to whichever light theme (White or Paper) was used last, White at first.
   $effect(() => {
     const t = app.settings.theme;
     if (t === "white" || t === "light") localStorage.setItem("typetotex.lightTheme", t);
   });
   function toggleTheme() {
-    const light = localStorage.getItem("typetotex.lightTheme") === "white" ? "white" : "light";
+    const light = localStorage.getItem("typetotex.lightTheme") === "light" ? "light" : "white";
     app.updateSettings({ theme: dark ? light : "dark" });
   }
 
