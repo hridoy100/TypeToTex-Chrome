@@ -259,6 +259,7 @@
   document.addEventListener("pointermove", () => dragging && requestAnimationFrame(placePanel), true);
 
   function send(msg, transfer = []) {
+    if (!frame.contentWindow) return;
     frame.contentWindow.postMessage({ source: "typetotex-overleaf", ...msg }, extensionOrigin, transfer);
   }
 
@@ -282,11 +283,33 @@
   const UNLOAD_AFTER_MS = 2 * 60 * 1000;
   let unloadTimer = 0;
 
+  /**
+   * After TypeToTeX is updated or reloaded, Chrome removes its frames from pages
+   * that were already open, and this script can no longer reach the extension.
+   * The page has to be reloaded to get the new version.
+   */
+  const orphaned = () => {
+    try {
+      return !chrome.runtime?.id;
+    } catch {
+      return true;
+    }
+  };
+
   function open() {
+    if (orphaned()) {
+      panel.style.display = "none"; // an empty panel would only block Overleaf's PDF
+      button.querySelector("span").textContent = "TypeToTeX was updated: reload the page";
+      button.title = "Reload this page to use the new version of TypeToTeX";
+      button.onclick = () => location.reload();
+      return;
+    }
     alerted = false;
     styleButton();
     clearTimeout(unloadTimer);
-    if (!panel.isConnected) {
+    if (!frame.isConnected || !panel.isConnected) {
+      // A panel left over from before, or one whose frame Chrome took away: start it afresh.
+      if (!frame.isConnected) panel.append(frame);
       frameReady = false;
       document.body.append(panel);
       frame.src = chrome.runtime.getURL("overleaf.html");
