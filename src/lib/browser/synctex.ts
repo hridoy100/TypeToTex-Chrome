@@ -149,7 +149,12 @@ export function inverse(sync: SyncTex, projectDir: string, page: number, x: numb
     .filter((b) => b.page === page && b.w > 0 && x >= b.x && x <= b.x + b.w && y >= b.y - b.h && y <= b.y + b.d)
     .sort((a, b) => a.w * (a.h + a.d) - b.w * (b.h + b.d));
   for (const box of around) {
-    const inside = sync.leaves.filter((l) => l.box === box && toSpot(l.tag, l.line));
+    let inside = sync.leaves.filter((l) => l.box === box && toSpot(l.tag, l.line));
+    // A line's box, and often its first record, carry the line where the
+    // paragraph ended (\par, a blank line, \end{document}); the other records
+    // say where the text came from, so they win when there are any.
+    const own = inside.filter((l) => l.tag !== box.tag || l.line !== box.line);
+    if (own.length) inside = own;
     if (inside.length) {
       const near = inside.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
       return toSpot(near.tag, near.line);

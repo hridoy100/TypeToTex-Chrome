@@ -32,6 +32,17 @@
         "overleaf.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.overleaf.com/project/*",
+        "https://*.overleaf.com/project/*"
+      ],
+      "js": [
+        "overleaf-main.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
     }
   ],
   "web_accessible_resources": [

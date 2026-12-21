@@ -7,7 +7,7 @@ body { display: flex; flex-direction: column; }
 .brand { font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .brand svg { width: 18px; height: 18px; }
 .spacer { flex: 1; }
-.status { color: var(--muted); padding: 4px 10px; background: var(--bar); border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .status.error { color: var(--err); }
 select, button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
 button { cursor: pointer; }
@@ -15,14 +15,67 @@ button:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
 label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
-.problems { max-height: 35%; overflow: auto; border-bottom: 1px solid var(--line); background: var(--bar); }
-.problems:empty { display: none; }
+.drawer { flex: none; display: flex; flex-direction: column; max-height: 40%; background: var(--bar); border-top: 1px solid var(--line); }
+.drawer.has-problems { border-top: 3px solid var(--warn); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.15); }
+.drawer.has-errors { border-top-color: var(--err); }
+.drawer-head { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 0; padding: 6px 10px; text-align: left; cursor: default; }
+.drawer-head:hover { background: transparent; }
+.drawer.has-problems .drawer-head { cursor: pointer; }
+.drawer.has-problems .drawer-head:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.counts { display: none; align-items: center; gap: 8px; font-weight: 600; color: var(--warn); }
+.drawer.has-problems .counts { display: inline-flex; }
+.drawer.has-errors .counts { color: var(--err); }
+.drawer-head .hint { display: none; margin-left: auto; color: var(--muted); font-size: 12px; }
+.drawer.has-problems .hint { display: inline; }
+.chevron { width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform 0.15s; }
+.drawer.min .chevron { transform: rotate(-135deg) translate(-2px, -2px); }
+.problems { overflow: auto; min-height: 0; }
+.drawer.min .problems { display: none; }
 .problem { padding: 4px 10px; border-top: 1px solid var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre-wrap; }
 .problem .where { color: var(--muted); margin-right: 6px; }
 .problem.error .kind { color: var(--err); }
 .problem.warning .kind { color: var(--warn); }
-.pages { flex: 1; overflow: auto; padding: 16px 0; }
-.page { margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); position: relative; }
+.pages { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: safe center; gap: 12px; }
+.page { flex: none; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); position: relative; }
 .page canvas { display: block; width: 100%; height: 100%; }
 .empty { color: var(--muted); text-align: center; margin-top: 20vh; padding: 0 24px; }
 .log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; white-space: pre-wrap; padding: 10px; color: var(--muted); }
+.zoom { display: inline-flex; align-items: center; gap: 2px; }
+.zoom button { width: 26px; padding: 3px 0; }
+.zoom select { width: 76px; }
+button.icon { width: 28px; padding: 3px 0; }
+#main { max-width: 140px; }
+/* In Overleaf's toolbar row: the notch is where Overleaf's own buttons show through. */
+.notch { display: none; }
+body.in-toolbar { background: transparent; }
+body.in-toolbar .bar { padding: 0 8px 0 0; height: var(--row); flex-wrap: nowrap; overflow: hidden; background: var(--tb-bg); color: var(--tb-fg); border-bottom: 0; }
+body.in-toolbar .bar > * { flex: none; }
+body.in-toolbar .bar #main { flex: 0 1 auto; min-width: 56px; }
+body.in-toolbar .bar .spacer { flex: 1 1 0; min-width: 0; }
+body.in-toolbar .notch { display: block; flex: none; width: var(--notch); height: var(--row); }
+body.in-toolbar .brand { display: none; }
+body.in-toolbar .bar select, body.in-toolbar .bar button:not(.primary) { border-color: color-mix(in srgb, currentColor 35%, transparent); }
+body.in-toolbar .pages { background: var(--bg); }
+body.dark-toolbar .bar { color-scheme: dark; }
+/* Too narrow for one row: zoom and Close stay beside Overleaf's buttons, the rest goes below. */
+.break { display: none; }
+body.two-rows .bar { height: auto; flex-wrap: wrap; row-gap: 0; padding-bottom: 6px; }
+body.two-rows .bar > * { order: 5; }
+body.two-rows .bar .notch { order: 0; }
+body.two-rows .bar .spacer { order: 1; }
+body.two-rows .bar .zoom { order: 2; }
+body.two-rows .bar #close { order: 3; }
+body.two-rows .bar .break { display: block; order: 4; flex-basis: 100%; height: 0; }
+body.two-rows .bar .zoom, body.two-rows .bar #close { align-self: center; margin: calc((var(--row) - 28px) / 2) 0; }
+body.two-rows .bar #main { margin-left: 8px; }
+/* Selectable text over each page (pdf.js text layer; it sizes itself from --total-scale-factor). */
+.pages { --scale-round-x: 1px; --scale-round-y: 1px; }
+.page canvas { position: absolute; inset: 0; }
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 60%); color: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.problem.link { cursor: pointer; }
+.problem.link:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }

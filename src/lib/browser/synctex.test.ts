@@ -95,4 +95,29 @@ g1,10:31409438,25088302
     const sp = (v: number) => (v / 65536) * (72 / 72.27);
     expect(inverse(quirk, "/p", 1, sp(15242793), sp(25088302) - 3)).toEqual({ file: "main.tex", line: 10 });
   });
+
+  // The last paragraph of an \input file, ended by \end{document} in main.tex:
+  // the line's box and its first record carry main.tex:9, the rest the file's own line.
+  const ended = parseSyncTex(`SyncTeX Version:1
+Input:1:/p/./main.tex
+Input:6:/p/./chap/one.tex
+Unit:1
+Magnification:1000
+Content:
+{1
+[1,9:0,0:40000000,50000000,0
+(1,9:8799518,14689560:22609920,455111,127431
+x1,9:11061426,14689560
+g6,3:11279879,14689560
+x6,3:14196239,14689560
+g6,3:14414692,14689560
+)
+]
+}1
+`);
+
+  it("maps a word to the file it came from, not the line that ended its paragraph", () => {
+    const sp = (v: number) => (v / 65536) * (72 / 72.27);
+    expect(inverse(ended, "/p", 1, sp(9000000), sp(14689560) - 3)).toEqual({ file: "chap/one.tex", line: 3 });
+  });
 });

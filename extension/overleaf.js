@@ -79,7 +79,7 @@
   // ---- The panel -----------------------------------------------------------
 
   const panel = document.createElement("div");
-  panel.style.cssText = "position:fixed;z-index:2147483645;display:none;background:#f4f4f5;box-shadow:-2px 0 12px rgb(0 0 0/.25);";
+  panel.style.cssText = "position:fixed;z-index:2147483645;display:none;background:#f4f4f5;";
   const frame = document.createElement("iframe");
   frame.title = "TypeToTeX PDF";
   frame.style.cssText = "border:0;width:100%;height:100%;display:block;";
@@ -103,7 +103,21 @@
     const t = toolbar.getBoundingClientRect();
     const p = pane.getBoundingClientRect();
     if (p.bottom - t.bottom < 200 || p.width < 240) return null;
-    return { left: p.left, top: t.bottom, width: p.width, height: p.bottom - t.bottom };
+    // The panel also takes the toolbar row, except the corner with Overleaf's
+    // buttons up to ours (the "notch"), so they stay visible and clickable.
+    const notch = anchor === button ? Math.min(button.getBoundingClientRect().right - p.left + 8, p.width - 200) : 0;
+    if (notch <= 0) return { left: p.left, top: t.bottom, width: p.width, height: p.bottom - t.bottom };
+    return { left: p.left, top: t.top, width: p.width, height: p.bottom - t.top, notch, row: t.height, colors: colorsOf(toolbar) };
+  }
+
+  /** The toolbar's background and text colours, so our controls in its row match it. */
+  function colorsOf(el) {
+    let bg = "";
+    for (let e = el; e && !bg; e = e.parentElement) {
+      const c = getComputedStyle(e).backgroundColor;
+      if (c && c !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(c)) bg = c;
+    }
+    return { bg: bg || "#ffffff", fg: getComputedStyle(el).color };
   }
 
   /** Overleaf's PDF pane, if one is showing. */
@@ -121,18 +135,128 @@
     return best;
   }
 
+  /** Never cover Overleaf's pane divider (and its hide/show button): start right of it. */
+  function keepClearOfDivider(r) {
+    for (const el of document.querySelectorAll('[data-panel-resize-handle-id], [role="separator"], [class*="resize-handle"], [class*="resizer"]')) {
+      if (panel.contains(el)) continue;
+      const d = el.getBoundingClientRect();
+      if (d.width === 0 || d.width > 40 || d.height < 100) continue;
+      if (d.bottom < r.top || d.top > r.top + r.height) continue;
+      if (d.right > r.left && d.left < r.left + 40) {
+        const shift = d.right - r.left;
+        r.left += shift;
+        r.width -= shift;
+        if (r.notch) r.notch = Math.max(0, r.notch - shift);
+      }
+    }
+  }
+
+  let lastLayout = "";
+  let inPane = false;
   function placePanel() {
     if (panel.style.display === "none") return;
-    const r = underToolbar() || pdfPane();
+    const under = underToolbar();
+    if (under) inPane = true;
+    // Once the panel has sat in Overleaf's PDF pane, it follows that pane: when
+    // the pane is hidden ("Click to hide the PDF") or dragged too narrow, the
+    // panel hides too, rather than covering the editor and the divider.
+    if (!under && inPane) {
+      panel.style.visibility = "hidden";
+      return;
+    }
+    panel.style.visibility = "";
+    const r = under || pdfPane();
+    if (r) keepClearOfDivider(r);
     if (r) Object.assign(panel.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
     else {
       // The PDF pane is hidden (editor-only layout): dock on the right.
       const top = 40;
       Object.assign(panel.style, { left: "55vw", top: `${top}px`, width: "45vw", height: `calc(100vh - ${top}px)` });
     }
+    // Cut the notch out of the panel: clipped parts don't take clicks either.
+    const notch = r?.notch ?? 0;
+    const row = r?.row ?? 0;
+    panel.style.clipPath = notch ? `polygon(${notch}px 0, 100% 0, 100% 100%, 0 100%, 0 ${row}px, ${notch}px ${row}px)` : "";
+    panel.style.background = notch ? "transparent" : "#f4f4f5";
+    const layout = JSON.stringify({ notch, row, colors: r?.colors ?? null });
+    if (frameReady && layout !== lastLayout) {
+      lastLayout = layout;
+      send({ type: "layout", ...JSON.parse(layout) });
+    }
   }
   setInterval(placePanel, 400);
+  // Overleaf's own buttons (hide or show the PDF, layout menus) move the pane at once.
+  document.addEventListener("click", (e) => {
+    if (panel.contains(e.target)) return;
+    for (const ms of [0, 60, 250]) setTimeout(placePanel, ms);
+  }, true);
   window.addEventListener("resize", placePanel);
+
+  // ---- From the PDF to the editor ------------------------------------------
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const treeItems = (scope) => [...(scope || document).querySelectorAll('[role="treeitem"]')];
+  /** The file tree entry for a name, among the children of a folder entry (or at the top). */
+  function entry(name, folder) {
+    const scope = folder ? folder.querySelector('[role="group"]') || folder.parentElement : document;
+    return treeItems(scope).find((el) => (el.getAttribute("aria-label") || el.querySelector(".item-name-button, .entity-name, span")?.textContent || "").trim() === name) || null;
+  }
+
+  /** What to click on a file tree entry: a folder's expand toggle, or a file's name. */
+  function clickTarget(item, folder) {
+    const row = item.querySelector(":scope > .entity, :scope > div") || item;
+    const buttons = [...row.querySelectorAll("button")];
+    if (folder) return buttons.find((b) => /expand|collapse|toggle/i.test(`${b.className} ${b.getAttribute("aria-label") || ""}`)) || buttons[0] || row;
+    return row.querySelector(".item-name-button") || buttons.find((b) => !b.closest('[class*="menu"]')) || row;
+  }
+
+  /** Open a project file in Overleaf's editor, then select a line in it. */
+  async function goTo(path, line) {
+    const parts = path.split("/");
+    let folder = null;
+    for (let i = 0; i < parts.length; i++) {
+      let item = null;
+      for (let t = 0; t < 10 && !item; t++) (item = entry(parts[i], folder)) || (await sleep(100));
+      if (!item) return send({ type: "goto-failed", file: path, line });
+      if (i < parts.length - 1) {
+        if (item.getAttribute("aria-expanded") === "false") {
+          clickTarget(item, true).click();
+          for (let t = 0; t < 10 && item.getAttribute("aria-expanded") === "false"; t++) await sleep(50);
+          if (item.getAttribute("aria-expanded") === "false") item.click();
+        }
+        folder = item;
+      } else if (item.getAttribute("aria-selected") !== "true") {
+        clickTarget(item, false).click();
+        for (let t = 0; t < 30 && item.getAttribute("aria-selected") !== "true"; t++) await sleep(100);
+        if (item.getAttribute("aria-selected") !== "true") return send({ type: "goto-failed", file: path, line });
+        await sleep(300); // the editor swaps documents
+      }
+    }
+    window.postMessage({ source: "typetotex-goto", line }, location.origin);
+  }
+
+  // Overleaf's pane divider: while the mouse is held on the page, the panel lets
+  // it through, so a drag that passes over the panel isn't swallowed by it.
+  let dragging = false;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (panel.style.display === "none" || panel.contains(e.target)) return;
+      dragging = true;
+      frame.style.pointerEvents = "none";
+    },
+    true,
+  );
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    frame.style.pointerEvents = "";
+    placePanel();
+  };
+  window.addEventListener("pointerup", endDrag, true);
+  window.addEventListener("pointercancel", endDrag, true);
+  window.addEventListener("blur", endDrag);
+  document.addEventListener("pointermove", () => dragging && requestAnimationFrame(placePanel), true);
 
   function send(msg, transfer = []) {
     frame.contentWindow.postMessage({ source: "typetotex-overleaf", ...msg }, extensionOrigin, transfer);
@@ -144,9 +268,12 @@
     if (msg?.source !== "typetotex-viewer") return;
     if (msg.type === "ready") {
       frameReady = true;
+      lastLayout = "";
+      placePanel();
       if (queued) send(...queued), (queued = null);
     }
     if (msg.type === "need-zip") void download();
+    if (msg.type === "goto" && typeof msg.file === "string" && Number.isInteger(msg.line)) void goTo(msg.file, msg.line);
     if (msg.type === "close") close();
     if (msg.type === "status") button.style.opacity = msg.state === "compiling" ? "0.7" : "";
   });
