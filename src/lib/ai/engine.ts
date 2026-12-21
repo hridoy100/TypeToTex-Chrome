@@ -2,7 +2,7 @@
 // (ai-eval.html) both run this, so what's measured is what ships.
 import type { Diagnostic } from "../api";
 import {
-  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, isLoaded, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
+  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, applyProposal, excerpt, isLoaded, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
   type Proposal, type Verdict,
 } from "./fix";
 import type { Model } from "./models";
@@ -48,7 +48,9 @@ async function check(job: FixJob, p: Proposal, attempt: number): Promise<Verdict
 /** A fix from the built-in rules (a missing package), if one applies and TeX agrees. */
 export async function ruleStep(job: FixJob): Promise<Found | null> {
   const others = Object.entries(job.texts).filter(([path]) => path !== job.mainFile).map(([, text]) => text);
-  const rule = ruleFix(job.target, job.mainFile, job.texts[job.mainFile] ?? "", others);
+  const target = job.target;
+  const rule = ruleFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
+    ?? structureFix(target, target.file ? job.texts[target.file] : undefined);
   if (!rule) return null;
   const verdict = await check(job, rule, 0);
   // A new error after it (say, an image file that's missing) is a separate problem: still offer it.
@@ -68,7 +70,7 @@ export async function modelStep(job: FixJob, model: Pick<Model, "chat">): Promis
   const d = job.target;
   const file = d.file;
   if (!file) return null;
-  const ex = excerpt(job.texts[file] ?? "", d.line ?? 1, BEFORE, AFTER);
+  const ex = structureExcerpt(d, job.texts[file] ?? "") ?? excerpt(job.texts[file] ?? "", d.line ?? 1, BEFORE, AFTER);
   // Packages loaded anywhere the job has text for: the main file and the preamble files it inputs.
   const packages = [...new Set(Object.values(job.texts).flatMap(loadedPackages))];
   let best: Found | null = null;

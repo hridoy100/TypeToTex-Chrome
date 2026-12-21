@@ -126,6 +126,12 @@ AI Fix suggests a change for a compile error, and checks it before showing it to
 
 Errors TeX reports without a line, such as "File ended while scanning use of \textbf" for a missing `}`, are traced back to where the unclosed argument starts, so the problems list can jump there and AI Fix can work on them.
 
+Some mistakes TeX notices far from where they are. Without its `\end{figure}`, a figure runs on, and TeX complains only at the next figure, section or `\end{document}`. A missing `}` in `\includegraphics{...}` is reported at the end of the paragraph. TypeToTeX traces these back:
+
+- **Environments:** it follows the `\begin`/`\end` pairs and lists first the one that's never closed (or closed without being opened), at its own line. TeX's later errors point back to it.
+- **Where the missing line goes:** decided from what the environment can hold. A figure holds lines such as `\centering`, `\caption` and `\label`; it ends before a blank line, comment, section or paragraph of text that follows. A list ends after its last `\item`. TeX's check confirms the choice, and if it fails, the model is shown the whole environment and asked where it ends.
+- **Misspellings:** a misspelled `\begin` or `\end` (`\beign{center}`) is left to the usual fix, which corrects the spelling.
+
 Choose the model in **Settings → AI assistant**. Your document stays on your computer with every option:
 
 | Option | What it uses | Notes |
@@ -137,14 +143,14 @@ Choose the model in **Settings → AI assistant**. Your document stays on your c
 
 ### How well it works
 
-Measured with `npm run eval` (see [Build](#build)) on 29 small documents, each with one common mistake: math outside `$…$`, an unescaped `&`, `#`, `%` or `_`, misspelled commands and environments, unbalanced braces, mismatched or unclosed environments, extra table columns, `\left` without `\right`, double subscripts, missing units and missing packages. A case counts as fixed when TeX's check confirms the error is gone with nothing new broken.
+Measured with `npm run eval` (see [Build](#build)) on 35 small documents, each with one common mistake: math outside `$…$`, an unescaped `&`, `#`, `%` or `_`, misspelled commands and environments, unbalanced braces, mismatched environments, figures, lists and other environments missing their `\end` or `\begin`, extra table columns, `\left` without `\right`, double subscripts, missing units and missing packages. A case counts as fixed when TeX's check confirms the error is gone with nothing new broken.
 
 | Model | Fixed | Time per fix |
 |---|---|---|
-| Qwen2.5 Coder 1.5B in the browser (default) | 23–24 of 29 (5 by the built-in rules) | about 2 s; the first use downloads about 900 MB, and later visits load it in a few seconds |
-| Qwen2.5 Coder 7B through LM Studio | 28 of 29 | about 5.5 s |
+| Qwen2.5 Coder 1.5B in the browser (default) | 23–24 of the first 29 (5 by the built-in rules); the 6 environment cases are fixed by the rules | about 2 s; the first use downloads about 900 MB, and later visits load it in a few seconds |
+| Qwen2.5 Coder 7B through LM Studio | 34 of 35 (12 by the built-in rules) | about 2.6 s on average (rule fixes take a fraction of a second) |
 
-The 1.5B model still misses some cases that need more than a one-line change: a whole new list around a stray `\item`, or a table row with an extra cell. When it can't find a change that compiles, AI Fix says so instead of offering a broken one. Qwen2.5 Coder 3B and Chrome's built-in model haven't been measured yet.
+The 1.5B model still misses some cases that need more than a one-line change: a whole new list around a stray `\item`, or a table row with an extra cell. When it can't find a change that compiles, AI Fix says so instead of offering a broken one. Without the rules (`&rules=off`), the 7B model fixes 6 of the 7 environment cases by itself, given the whole environment. Qwen2.5 Coder 3B and Chrome's built-in model haven't been measured yet.
 
 ## Limits
 

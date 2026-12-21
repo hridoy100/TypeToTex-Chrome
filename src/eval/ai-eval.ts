@@ -38,6 +38,7 @@ const settings = {
   serverUrl: q.get("url") ?? DEFAULT_AI.serverUrl,
   serverModel: q.get("name") ?? DEFAULT_AI.serverModel,
 };
+const rules = q.get("rules") !== "off";
 const picked = q.get("cases")?.split(",") ?? null;
 const cases = picked ? CASES.filter((c) => picked.includes(c.id)) : CASES;
 
@@ -54,7 +55,7 @@ document.body.innerHTML = `
   code { font: 13px ui-monospace, monospace; }
 </style>
 <h1>AI Fix evaluation</h1>
-<p>Model: <code>${provider === "server" ? `${settings.serverModel} at ${settings.serverUrl}` : provider === "webllm" ? settings.model : provider}</code>. ${cases.length} cases.
+<p>Model: <code>${provider === "server" ? `${settings.serverModel} at ${settings.serverUrl}` : provider === "webllm" ? settings.model : provider}</code>. ${cases.length} cases${rules ? "" : ", without the built-in rules"}.
 Other models: ${BROWSER_MODELS.map((m) => `<a href="?provider=webllm&model=${m.id}">${m.name}</a>`).join(", ")}, <a href="?provider=chrome">Chrome's built-in model</a>.</p>
 <button id="run">Run</button> <span id="status"></span>
 <p id="summary"></p>
@@ -120,7 +121,8 @@ async function runCase(c: EvalCase, compiler: Compiler, model: Model): Promise<R
     before: outcome.diagnostics,
     checkBuild: (changes: Record<string, string>) => compiler.check(ws, rootKey, "main.tex", null, changes),
   };
-  const found = (await ruleStep(job)) ?? (await modelStep(job, recorded));
+  // ?rules=off measures the model alone, on the cases rules would fix.
+  const found = (rules ? await ruleStep(job) : null) ?? (await modelStep(job, recorded));
   result.seconds = (performance.now() - started) / 1000;
   if (!found) {
     result.outcome = "no fix";

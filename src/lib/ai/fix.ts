@@ -4,6 +4,7 @@
 // tested: known errors with a sure fix (a missing package) are handled by
 // rules, other errors become a prompt for a small language model, and its
 // reply becomes a change that the compiler then checks.
+import { closingLine, openingLine, parseProblem } from "../browser/structure";
 import type { Diagnostic } from "../api";
 
 /** A proposed change: replace lines `start`..`end` (1-based, inclusive) of `file`, and maybe load a package. */
@@ -161,6 +162,60 @@ export function ruleFix(d: Diagnostic, mainFile: string, mainSource: string, oth
   };
 }
 
+/**
+ * For an environment that's never closed (or closed without being opened), put the missing
+ * \end (or \begin) where the environment's content ends (or starts). What a figure, list or
+ * other environment can hold decides where that is; TeX's check then confirms it.
+ */
+export function structureFix(d: Diagnostic, source: string | undefined): Proposal | null {
+  const problem = parseProblem(d.message);
+  if (!problem || !d.file || !d.line || source === undefined) return null;
+  const lines = source.split("\n");
+  const indent = (n: number) => /^\s*/.exec(lines[n - 1] ?? "")![0];
+  const brief = (n: number) => {
+    const t = (lines[n - 1] ?? "").trim();
+    return t.length > 40 ? `${t.slice(0, 40)}…` : t;
+  };
+  if (problem.kind === "unclosed") {
+    const after = closingLine(source, d.line, problem.env, problem.noticed ?? lines.length + 1);
+    const why = problem.noticed ? `LaTeX only noticed at line ${problem.noticed}` : "LaTeX only noticed later";
+    return {
+      file: d.file,
+      start: after + 1,
+      end: after,
+      original: [],
+      replacement: [`${indent(d.line)}\\end{${problem.env}}`],
+      usePackage: null,
+      explanation: after === d.line
+        ? `The ${problem.env} at line ${d.line} is never closed (${why}). Adds \\end{${problem.env}} right after it.`
+        : `The ${problem.env} at line ${d.line} is never closed, so ${why}. Its content ends at line ${after} (${brief(after)}), so \\end{${problem.env}} goes after that.`,
+      source: "rule",
+    };
+  }
+  const before = openingLine(source, d.line, problem.env);
+  return {
+    file: d.file,
+    start: before,
+    end: before - 1,
+    original: [],
+    replacement: [`${indent(d.line)}\\begin{${problem.env}}`],
+    usePackage: null,
+    explanation: `\\end{${problem.env}} at line ${d.line} has no \\begin. The ${problem.env}'s content starts at line ${before} (${brief(before)}), so \\begin{${problem.env}} goes before that.`,
+    source: "rule",
+  };
+}
+
+/** The lines a model needs to see for a structure problem: the whole environment, up to where it broke. */
+export function structureExcerpt(d: Diagnostic, source: string): Excerpt | null {
+  const problem = parseProblem(d.message);
+  if (!problem || !d.line) return null;
+  if (problem.kind === "unclosed") {
+    const span = Math.min(Math.max((problem.noticed ?? d.line + 12) - d.line, 3), 30);
+    return excerpt(source, d.line, 1, span);
+  }
+  return excerpt(source, d.line, 15, 1);
+}
+
 // ---- Prompting the model ----------------------------------------------
 
 /** Lines around the error that the model is shown and may rewrite. */
@@ -212,6 +267,8 @@ Package: none`;
 
 /** What common TeX errors usually mean, to point a small model the right way. */
 const ADVICE: Array<[RegExp, string]> = [
+  [/^\\begin\{[^}]+\} is never closed/, "The environment has no \\end, so LaTeX reads everything after it as part of it. Add the \\end{...} on its own line right after the last line that belongs to the environment (for a figure, its last \\caption, \\label or \\includegraphics line; for a list, its last \\item), before any new section, figure or paragraph of text."],
+  [/^\\end\{[^}]+\} has no matching \\begin/, "An \\end{...} with no \\begin{...} before it. Add the \\begin{...} on its own line before the environment's first line, or remove the \\end if it doesn't belong."],
   [/^Missing \$ inserted/, "A math-only character or command (such as ^, _, \\alpha or \\frac) is in ordinary text, or a $ is missing. Put the math between $ and $. If it's ordinary text, such as a file name, escape the character: \\_ or \\^{}."],
   [/^Misplaced alignment tab character &/, "An & outside a table. In text, write \\&."],
   [/^You can't use `macro parameter character #'/, "A # in text. Write \\#."],
@@ -277,7 +334,16 @@ export function userPrompt(d: Diagnostic, file: string, ex: Excerpt, packages: s
     if (tried) parts.push("", "Your previous answer was:", "```latex", tried, "```");
     parts.push(`It did not work: ${previous.error}`, "Try a different fix.");
   }
-  parts.push("", `Now write the corrected line ${at}. It must differ from the original.`);
+  const problem = parseProblem(d.message);
+  if (problem) {
+    // A missing \end or \begin is a line to add, not a line to change: ask for the whole block back.
+    const where = problem.kind === "unclosed"
+      ? `with \\end{${problem.env}} added on its own line right after the last line that belongs to the ${problem.env}`
+      : `with \\begin{${problem.env}} added on its own line before the ${problem.env}'s first line`;
+    parts.push("", `Now write lines ${ex.start} to ${ex.end} again, unchanged except ${where}.`);
+  } else {
+    parts.push("", `Now write the corrected line ${at}. It must differ from the original.`);
+  }
   return parts.join("\n");
 }
 

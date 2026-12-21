@@ -70,4 +70,56 @@ Another paragraph.`) },
   \item A point
 \end{itemize}`, "") },
   { id: "package-xcolor", note: "xcolor not loaded", source: doc(String.raw`This is \textcolor{red}{red}.`) },
+  // Environments left open or never opened: TeX notices far from the mistake.
+  { id: "no-end-figure-section", note: "figure without \end, then a section", source: doc(String.raw`\begin{figure}[tbp]
+  \centering
+  \rule{2cm}{1cm}
+  \caption{\textbf{Taxonomy of the reviewed studies.} Each study is listed by
+    first author and year.}
+  \label{fig:taxonomy}
+
+% ---------------------------------------------------------------------
+\subsection{Admission Control}
+A new stream needs a sequence of transmission windows.
+
+\begin{figure}[!ht]
+  \centering
+  \rule{3cm}{1cm}
+  \caption{Three levels of change.}
+\end{figure}`) },
+  { id: "no-end-figure-figure", note: "figure without \end, then a figure", source: doc(String.raw`\begin{figure}[h]
+  \centering
+  \rule{2cm}{1cm}
+  \caption{First.}
+
+As the figure shows, the method works.
+
+\begin{figure}[h]
+  \centering
+  \rule{2cm}{1cm}
+  \caption{Second.}
+\end{figure}`) },
+  { id: "no-end-itemize", note: "list without \end, then a section", source: doc(String.raw`\begin{itemize}
+  \item First point,
+  which goes on.
+
+  \item Second point.
+
+\subsection{Results}
+The results follow.`) },
+  { id: "no-end-nested", note: "inner list without \end", source: doc(String.raw`\begin{enumerate}
+  \item Outer point
+  \begin{itemize}
+    \item Inner point
+\end{enumerate}`) },
+  { id: "no-end-center", note: "center without \end", source: doc(String.raw`\begin{center}
+  \textbf{A centered title}
+
+The next paragraph is not centered.`) },
+  { id: "no-begin-figure", note: "figure without \begin", source: doc(String.raw`Some text before.
+
+  \centering
+  \rule{2cm}{1cm}
+  \caption{A figure.}
+\end{figure}`) },
 ];

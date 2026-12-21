@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, parseReply, preambleInputs, proposalFromReply, proposalsFromReply, ruleFix, userPrompt } from "./fix";
+import { addPackage, adviceFor, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -250,5 +250,52 @@ describe("packages already loaded", () => {
     const main = "\\documentclass{article}\n\\input{preamble}\n\\begin{document}\n\n\\includegraphics{x}\n\\end{document}";
     expect(ruleFix(d, "main.tex", main)).not.toBeNull();
     expect(ruleFix(d, "main.tex", main, ["\\usepackage{graphicx}"])).toBeNull();
+  });
+});
+
+describe("structure fixes", () => {
+  const source = [
+    "\\begin{document}", // 1
+    "\\begin{figure}[tbp]", // 2
+    "  \\centering", // 3
+    "  \\caption{\\textbf{Taxonomy.} Each study", // 4
+    "    is listed by first author.}", // 5
+    "  \\label{fig:taxonomy}", // 6
+    "", // 7
+    "% ------------------------------------", // 8
+    "\\subsection{Admission Control}", // 9
+    "Text.", // 10
+    "\\end{document}", // 11
+  ].join("\n");
+  const d: Diagnostic = { severity: "error", file: "main.tex", line: 2, message: "\\begin{figure} is never closed: a new section starts at line 9." };
+
+  it("adds \\end{figure} after the figure's last line, indented like its \\begin", () => {
+    const p = structureFix(d, source)!;
+    expect(p).toMatchObject({ start: 7, end: 6, original: [], replacement: ["\\end{figure}"], source: "rule" });
+    expect(p.explanation).toContain("line 6 (\\label{fig:taxonomy})");
+    const fixed = applyProposal(p, "main.tex", { "main.tex": source })!["main.tex"].split("\n");
+    expect(fixed.slice(5, 8)).toEqual(["  \\label{fig:taxonomy}", "\\end{figure}", ""]);
+  });
+
+  it("adds a missing \\begin{figure} before the figure's first line", () => {
+    const s = ["Text.", "", "\\centering", "\\caption{A.}", "\\end{figure}"].join("\n");
+    const p = structureFix({ severity: "error", file: "main.tex", line: 5, message: "\\end{figure} has no matching \\begin{figure}: there is no \\begin{figure} before it." }, s)!;
+    expect(applyProposal(p, "main.tex", { "main.tex": s })!["main.tex"].split("\n")).toEqual(["Text.", "", "\\begin{figure}", "\\centering", "\\caption{A.}", "\\end{figure}"]);
+  });
+
+  it("shows the model the whole environment and asks for it back with the \\end added", () => {
+    const ex = structureExcerpt(d, source)!;
+    expect([ex.start, ex.end]).toEqual([1, 9]);
+    const prompt = userPrompt(d, "main.tex", ex, []);
+    expect(prompt).toMatch(/What it usually means: The environment has no \\end/);
+    expect(prompt.trim().split("\n").at(-1)).toBe("Now write lines 1 to 9 again, unchanged except with \\end{figure} added on its own line right after the last line that belongs to the figure.");
+  });
+
+  it("turns such a reply into the inserted line", () => {
+    const ex = structureExcerpt(d, source)!;
+    const lines = ex.lines.slice();
+    lines.splice(6, 0, "\\end{figure}");
+    const p = proposalsFromReply(parseReply("```latex\n" + lines.join("\n") + "\n```\nExplanation: closes it.")!, "main.tex", ex, d.line).at(-1)!;
+    expect(p).toMatchObject({ start: 7, end: 6, original: [], replacement: ["\\end{figure}"] });
   });
 });

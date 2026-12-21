@@ -1,6 +1,7 @@
 // Builds a project with the TeX worker and writes the results to the
 // project's hidden .typetotex folder, as the desktop app does.
 import type { BuildOutcome, Diagnostic, Engine } from "../api";
+import { explainStructure } from "./structure";
 import { hints, locate, localize, parseLog } from "./diagnostics";
 import type { Workspace } from "./fs";
 import type { CompileJob, CompileResult, JobFile, WorkerReply } from "./tex/protocol";
@@ -211,12 +212,13 @@ export class Compiler {
 
 /** Find the line of errors TeX reported without one, by looking in the .tex sources. Only reads them when needed. */
 async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; handle: FileSystemFileHandle }>, overrides: Record<string, string> = {}): Promise<Diagnostic[]> {
-  if (!found.some((d) => d.severity === "error" && /(ended while scanning use of|Paragraph ended before).*\(near ".*"\)$/.test(d.message))) return found;
+  if (!found.some((d) => d.severity === "error")) return found;
   const sources: Record<string, string> = {};
   for (const { path, handle } of handles) {
     if (path.endsWith(".tex")) sources[path] = overrides[path] ?? (await (await handle.getFile()).text());
   }
-  return locate(found, sources);
+  // TeX notices some mistakes far from where they are: trace them back.
+  return explainStructure(locate(found, sources), sources);
 }
 
 /**
