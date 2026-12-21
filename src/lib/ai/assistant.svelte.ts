@@ -161,8 +161,17 @@ class Assistant {
       return;
     }
     delete this.fixes[key];
-    if (p.file && p.original.length + p.replacement.length) await app.revealLine(p.file, p.start);
+    // Open the file first so the change arrives as an edit (Undo works), then show the changed line.
+    if (p.file) await app.openFile(p.file);
     await app.applyChanges(changes);
+    if (p.file && p.original.length + p.replacement.length) {
+      // A \usepackage line added above the change moves it down.
+      const lines = (t: string) => t.split("\n").length;
+      const shift = p.file === main && changes[main] !== undefined
+        ? lines(changes[main]) - lines(texts[main]) - (p.replacement.length - p.original.length)
+        : 0;
+      await app.revealLine(p.file, p.start + shift);
+    }
   }
 }
 
