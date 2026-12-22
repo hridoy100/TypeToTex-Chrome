@@ -390,7 +390,9 @@
   .pages-wrap :global(.textLayer br::selection) { background: transparent; }
   .pages-wrap :global(.textLayer .endOfContent) { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
   .pages-wrap :global(.textLayer.selecting .endOfContent) { top: 0; }
-  :global([data-theme="dark"]) .pages-wrap.dark-pages :global(.page) { filter: invert(0.88) hue-rotate(180deg); }
+  /* Invert only the drawing, so a text selection over it keeps its real colour. */
+  :global([data-theme="dark"]) .pages-wrap.dark-pages :global(.page) { background: #1f1f1f; }
+  :global([data-theme="dark"]) .pages-wrap.dark-pages :global(.page canvas) { filter: invert(0.88) hue-rotate(180deg); }
   .zoom .btn.icon.pdfmode { display: none; }
   :global([data-theme="dark"]) .zoom .btn.icon.pdfmode { display: grid; }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; }

@@ -61,12 +61,12 @@ const themes: EditorTheme[] = [
   // ---- Dark ----
   {
     id: "dracula", name: "Dracula", dark: true,
-    colors: { bg: "#282a36", fg: "#f8f8f2", gutter: "#6272a4", activeLine: "#44475a66", selection: "#44475a", cursor: "#f8f8f0",
+    colors: { bg: "#282a36", fg: "#f8f8f2", gutter: "#6272a4", activeLine: "#44475a66", selection: "#bd93f966", cursor: "#f8f8f0",
       comment: "#6272a4", keyword: "#ff79c6", command: "#8be9fd", heading: "#f8f8f2", env: "#ffb86c", ref: "#bd93f9", math: "#f1fa8c", muted: "#a5a8c0" },
   },
   {
     id: "monokai", name: "Monokai", dark: true,
-    colors: { bg: "#272822", fg: "#f8f8f2", gutter: "#90908a", activeLine: "#3e3d32", selection: "#49483e", cursor: "#f8f8f0",
+    colors: { bg: "#272822", fg: "#f8f8f2", gutter: "#90908a", activeLine: "#3e3d32", selection: "#75715ecc", cursor: "#f8f8f0",
       comment: "#75715e", keyword: "#f92672", command: "#66d9ef", heading: "#f8f8f2", env: "#a6e22e", ref: "#ae81ff", math: "#e6db74", muted: "#a6a69c" },
   },
   {
@@ -76,33 +76,64 @@ const themes: EditorTheme[] = [
   },
   {
     id: "nord", name: "Nord", dark: true,
-    colors: { bg: "#2e3440", fg: "#d8dee9", gutter: "#616e88", activeLine: "#3b4252", selection: "#434c5e", cursor: "#d8dee9",
+    colors: { bg: "#2e3440", fg: "#d8dee9", gutter: "#616e88", activeLine: "#3b4252", selection: "#5e81ac99", cursor: "#d8dee9",
       comment: "#616e88", keyword: "#81a1c1", command: "#88c0d0", heading: "#eceff4", env: "#ebcb8b", ref: "#b48ead", math: "#a3be8c", muted: "#9aa4b8" },
   },
   {
     id: "solarized-dark", name: "Solarized Dark", dark: true,
-    colors: { bg: "#002b36", fg: "#93a1a1", gutter: "#586e75", activeLine: "#073642", selection: "#0d4a5a", cursor: "#93a1a1",
+    colors: { bg: "#002b36", fg: "#93a1a1", gutter: "#586e75", activeLine: "#073642", selection: "#268bd266", cursor: "#93a1a1",
       comment: "#586e75", keyword: "#859900", command: "#268bd2", heading: "#eee8d5", env: "#b58900", ref: "#6c71c4", math: "#d33682", muted: "#657b83" },
   },
   {
     id: "tomorrow-night", name: "Tomorrow Night", dark: true,
-    colors: { bg: "#1d1f21", fg: "#c5c8c6", gutter: "#6b6e6c", activeLine: "#282a2e", selection: "#373b41", cursor: "#c5c8c6",
+    colors: { bg: "#1d1f21", fg: "#c5c8c6", gutter: "#6b6e6c", activeLine: "#282a2e", selection: "#81a2be66", cursor: "#c5c8c6",
       comment: "#969896", keyword: "#b294bb", command: "#81a2be", heading: "#e0e0e0", env: "#f0c674", ref: "#8abeb7", math: "#cc6666", muted: "#969896" },
   },
   {
     id: "one-dark", name: "One Dark", dark: true,
-    colors: { bg: "#282c34", fg: "#abb2bf", gutter: "#636d83", activeLine: "#2c313a", selection: "#3e4451", cursor: "#528bff",
+    colors: { bg: "#282c34", fg: "#abb2bf", gutter: "#636d83", activeLine: "#2c313a", selection: "#528bff59", cursor: "#528bff",
       comment: "#7f848e", keyword: "#c678dd", command: "#61afef", heading: "#e6e6e6", env: "#d19a66", ref: "#56b6c2", math: "#98c379", muted: "#8b92a0" },
   },
   {
     id: "gruvbox-dark", name: "Gruvbox Dark", dark: true,
-    colors: { bg: "#282828", fg: "#ebdbb2", gutter: "#7c6f64", activeLine: "#32302f", selection: "#504945", cursor: "#ebdbb2",
+    colors: { bg: "#282828", fg: "#ebdbb2", gutter: "#7c6f64", activeLine: "#32302f", selection: "#83a59873", cursor: "#ebdbb2",
       comment: "#928374", keyword: "#fb4934", command: "#83a598", heading: "#fbf1c7", env: "#fabd2f", ref: "#d3869b", math: "#b8bb26", muted: "#a89984" },
   },
   {
     id: "twilight", name: "Twilight", dark: true,
-    colors: { bg: "#141414", fg: "#f8f8f8", gutter: "#6e6e6e", activeLine: "#ffffff0f", selection: "#ddf0ff33", cursor: "#a7a7a7",
+    colors: { bg: "#141414", fg: "#f8f8f8", gutter: "#6e6e6e", activeLine: "#ffffff0f", selection: "#7587a699", cursor: "#a7a7a7",
       comment: "#5f5a60", keyword: "#cda869", command: "#7587a6", heading: "#f8f8f8", env: "#f9ee98", ref: "#9b859d", math: "#8f9d6a", muted: "#a0a0a0" },
+  },
+  // Softer dark themes: dark grey or slate rather than near-black.
+  {
+    id: "github-dark-dimmed", name: "GitHub Dark Dimmed", dark: true,
+    colors: { bg: "#22272e", fg: "#adbac7", gutter: "#636e7b", activeLine: "#2d333b", selection: "#539bf55c", cursor: "#539bf5",
+      comment: "#768390", keyword: "#f47067", command: "#6cb6ff", heading: "#cdd9e5", env: "#f69d50", ref: "#dcbdfb", math: "#8ddb8c", muted: "#909dab" },
+  },
+  {
+    id: "catppuccin-mocha", name: "Catppuccin Mocha", dark: true,
+    colors: { bg: "#1e1e2e", fg: "#cdd6f4", gutter: "#6c7086", activeLine: "#2a2b3c", selection: "#89b4fa4d", cursor: "#f5e0dc",
+      comment: "#7f849c", keyword: "#cba6f7", command: "#89b4fa", heading: "#cdd6f4", env: "#fab387", ref: "#f5c2e7", math: "#a6e3a1", muted: "#9399b2" },
+  },
+  {
+    id: "tokyo-night-storm", name: "Tokyo Night Storm", dark: true,
+    colors: { bg: "#24283b", fg: "#c0caf5", gutter: "#565f89", activeLine: "#292e42", selection: "#7aa2f74d", cursor: "#c0caf5",
+      comment: "#6a75a3", keyword: "#bb9af7", command: "#7aa2f7", heading: "#c0caf5", env: "#ff9e64", ref: "#7dcfff", math: "#9ece6a", muted: "#a9b1d6" },
+  },
+  {
+    id: "material-palenight", name: "Material Palenight", dark: true,
+    colors: { bg: "#292d3e", fg: "#a6accd", gutter: "#676e95", activeLine: "#32374d", selection: "#717cb466", cursor: "#ffcc00",
+      comment: "#7179a1", keyword: "#c792ea", command: "#82aaff", heading: "#eeffff", env: "#f78c6c", ref: "#89ddff", math: "#c3e88d", muted: "#8f96bd" },
+  },
+  {
+    id: "ayu-mirage", name: "Ayu Mirage", dark: true,
+    colors: { bg: "#1f2430", fg: "#cccac2", gutter: "#707a8c", activeLine: "#272d38", selection: "#409fff40", cursor: "#ffcc66",
+      comment: "#8a9199", keyword: "#ffad66", command: "#73d0ff", heading: "#e6e1cf", env: "#ffd173", ref: "#dfbfff", math: "#d5ff80", muted: "#a8a69f" },
+  },
+  {
+    id: "everforest-dark", name: "Everforest Dark", dark: true,
+    colors: { bg: "#2d353b", fg: "#d3c6aa", gutter: "#7a8478", activeLine: "#343f44", selection: "#7fbbb34d", cursor: "#d3c6aa",
+      comment: "#859289", keyword: "#e67e80", command: "#7fbbb3", heading: "#d3c6aa", env: "#dbbc7f", ref: "#d699b6", math: "#a7c080", muted: "#9da9a0" },
   },
 ];
 

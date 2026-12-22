@@ -8,7 +8,7 @@
   const c = $derived(
     colors ?? {
       bg: "var(--paper-raised)", fg: "var(--ink)", comment: "var(--ink-faint)", keyword: "var(--accent)",
-      command: "#0f766e", env: "#b45309", math: "#be185d", heading: "var(--ink)",
+      command: "var(--syn-command)", env: "var(--syn-env)", math: "var(--syn-math)", heading: "var(--ink)",
     },
   );
 </script>

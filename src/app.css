@@ -10,6 +10,13 @@
   --accent: #4f46e5;
   --accent-soft: #e8e6fb;
   --danger: #c2410c;
+  /* Editor colours for the TypeToTeX editor theme, tuned per app theme. */
+  --syn-command: #0f766e;
+  --syn-env: #b45309;
+  --syn-ref: #7c3aed;
+  --syn-math: #be185d;
+  --editor-selection: color-mix(in srgb, var(--accent) 26%, transparent);
+  --editor-active-line: color-mix(in srgb, var(--accent-soft) 45%, transparent);
   --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
@@ -33,16 +40,23 @@
 }
 
 :root[data-theme="dark"] {
-  --paper: #15141b;
-  --paper-raised: #1c1b24;
-  --paper-sunk: #111017;
+  /* A softer dark: dark grey with a hint of violet, not near-black. */
+  --paper: #1f1e26;
+  --paper-raised: #25242d;
+  --paper-sunk: #1a1920;
   --ink: #ebe8f2;
-  --ink-soft: #a9a5b6;
-  --ink-faint: #6d6979;
-  --rule: #2b2935;
+  --ink-soft: #aeaabb;
+  --ink-faint: #7b7788;
+  --rule: #35333f;
   --accent: #8b85ff;
-  --accent-soft: #2a2747;
+  --accent-soft: #35315a;
   --danger: #fb923c;
+  --syn-command: #5eead4;
+  --syn-env: #f2b56b;
+  --syn-ref: #c4b5fd;
+  --syn-math: #f78fc0;
+  --editor-selection: color-mix(in srgb, var(--accent) 45%, transparent);
+  --editor-active-line: color-mix(in srgb, var(--ink) 5%, transparent);
   color-scheme: dark;
 }
 

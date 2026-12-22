@@ -9,8 +9,8 @@ const v = (name: string, fallback: string) => `var(--ed-${name}, ${fallback})`;
 const bg = v("bg", "var(--paper-raised)");
 const fg = v("fg", "var(--ink)");
 const cursor = v("cursor", "var(--accent)");
-// Clearly stronger than the current line's tint, which is drawn from --accent-soft.
-const selection = v("selection", "color-mix(in srgb, var(--accent) 26%, transparent)");
+// Clearly stronger than the current line's tint; app.css tunes both for light and dark.
+const selection = v("selection", "var(--editor-selection)");
 
 export const paperTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: bg, color: fg },
@@ -19,9 +19,16 @@ export const paperTheme = EditorView.theme({
   ".cm-line": { padding: "0 28px 0 12px" },
   ".cm-gutters": { backgroundColor: bg, color: v("gutter", "var(--ink-faint)"), border: "none", paddingLeft: "8px" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: fg },
-  ".cm-activeLine": { backgroundColor: v("active-line", "color-mix(in srgb, var(--accent-soft) 45%, transparent)") },
+  ".cm-activeLine": { backgroundColor: v("active-line", "var(--editor-active-line)") },
   ".cm-cursor": { borderLeftColor: cursor, borderLeftWidth: "2px" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: `${selection} !important` },
+  // Other occurrences of the selected text: a light tint and outline in the selection's
+  // colour, so they don't outshine the selection itself.
+  ".cm-selectionMatch": {
+    backgroundColor: `color-mix(in srgb, ${selection} 20%, transparent)`,
+    outline: `1px solid color-mix(in srgb, ${selection} 75%, transparent)`,
+    borderRadius: "2px",
+  },
   ".cm-matchingBracket": { backgroundColor: selection, outline: `1px solid ${cursor}` },
   ".cm-panels": { backgroundColor: "var(--paper)", color: "var(--ink)", borderColor: "var(--rule)" },
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, #facc15 35%, transparent)" },
@@ -33,10 +40,10 @@ export const paperHighlight = syntaxHighlighting(
     { tag: t.comment, color: v("comment", "var(--ink-faint)"), fontStyle: "italic" },
     { tag: t.heading, color: v("heading", "var(--ink)"), fontWeight: "700" },
     { tag: [t.keyword, t.definitionKeyword], color: v("keyword", "var(--accent)") },
-    { tag: t.tagName, color: v("command", "#0f766e") },
-    { tag: t.typeName, color: v("env", "#b45309") },
-    { tag: t.link, color: v("ref", "#7c3aed") },
-    { tag: [t.special(t.variableName), t.variableName, t.number, t.operator], color: v("math", "#be185d") },
+    { tag: t.tagName, color: v("command", "var(--syn-command)") },
+    { tag: t.typeName, color: v("env", "var(--syn-env)") },
+    { tag: t.link, color: v("ref", "var(--syn-ref)") },
+    { tag: [t.special(t.variableName), t.variableName, t.number, t.operator], color: v("math", "var(--syn-math)") },
     { tag: [t.escape, t.brace, t.squareBracket], color: v("muted", "var(--ink-soft)") },
   ]),
 );
