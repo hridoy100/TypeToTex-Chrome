@@ -2,7 +2,7 @@
 // (ai-eval.html) both run this, so what's measured is what ships.
 import type { Diagnostic } from "../api";
 import {
-  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, braceFix, tikzLibraryFix, applyProposal, excerpt, isLoaded, missingFileFix, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
+  AFTER, BEFORE, SYSTEM_PROMPT, adviceFor, braceFix, documentFix, tikzLibraryFix, applyProposal, excerpt, isLoaded, missingFileFix, structureExcerpt, structureFix, judge, lineShift, loadedPackages, parseReply, proposalsFromReply, ruleFix, userPrompt,
   type Proposal, type Verdict,
 } from "./fix";
 import type { Model } from "./models";
@@ -55,6 +55,7 @@ export async function ruleStep(job: FixJob): Promise<Found | null> {
   const target = job.target;
   const rule = ruleFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
     ?? tikzLibraryFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
+    ?? documentFix(target, job.mainFile, job.texts)
     ?? structureFix(target, target.file ? job.texts[target.file] : undefined)
     ?? braceFix(target, target.file ? job.texts[target.file] : undefined)
     ?? missingFileFix(target, target.file ? job.texts[target.file] : undefined, job.files ?? [], job.mainFile, Object.values(job.texts));

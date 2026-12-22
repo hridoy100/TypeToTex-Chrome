@@ -1,5 +1,5 @@
 // "Resize" and "Move to file": after the \begin of the figure, table or drawing the cursor
-// is in, and above a selection of several lines.
+// is in, and above a selection of several lines. "Improve writing": above selected text.
 import { StateEffect, StateField, type EditorState } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, showTooltip, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
 import { offeredBlock } from "../blocks/blocks";
@@ -7,15 +7,20 @@ import { offeredBlock } from "../blocks/blocks";
 export interface BlockActions {
   resize: () => void;
   move: () => void;
+  write: () => void;
+  ask: () => void;
 }
 
-function buttons(actions: BlockActions): HTMLElement {
+function buttons(actions: BlockActions, which = { block: true, text: false }): HTMLElement {
   const box = document.createElement("span");
   box.className = "cm-block-buttons";
   for (const [text, title, run] of [
+    ...(which.text ? [["Improve writing", "Fix grammar, make it clearer or shorten it", actions.write] as const, ["Ask AI", "Ask about it in the chat", actions.ask] as const] : []),
+    ...(which.block ? ([
     ["Resize", "Set how wide it is", actions.resize],
     ["Move to file", "Put it in its own .tex file and \\input it here", actions.move],
-  ] as const) {
+    ] as const) : []),
+  ]) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = text;
@@ -67,6 +72,12 @@ export function blockButtons(actions: BlockActions) {
     return state.selection.ranges.length === 1 && state.doc.lineAt(from).number < state.doc.lineAt(to).number;
   };
 
+  /** Selected words that read as text, not a command or a formula. */
+  const reads = (state: EditorState) => {
+    const { from, to } = state.selection.main;
+    return state.selection.ranges.length === 1 && to - from < 20000 && (state.sliceDoc(from, to).replace(/\\[A-Za-z]+|\$[^$]*\$/g, " ").match(/\p{L}{2,}/gu)?.length ?? 0) >= 3;
+  };
+
   return [
     tooltip,
     ViewPlugin.fromClass(
@@ -80,11 +91,12 @@ export function blockButtons(actions: BlockActions) {
           if (!u.docChanged && !u.selectionSet) return;
           this.decorations = find(u.state);
           clearTimeout(this.timer);
-          if (several(u.state)) {
+          if (several(u.state) || reads(u.state)) {
             this.timer = setTimeout(() => {
-              if (!several(u.view.state)) return;
+              const which = { block: several(u.view.state), text: reads(u.view.state) };
+              if (!which.block && !which.text) return;
               const pos = u.view.state.selection.main.from;
-              u.view.dispatch({ effects: show.of({ pos, above: true, create: () => ({ dom: buttons(actions) }) }) });
+              u.view.dispatch({ effects: show.of({ pos, above: true, create: () => ({ dom: buttons(actions, which) }) }) });
             }, 300);
           }
         }

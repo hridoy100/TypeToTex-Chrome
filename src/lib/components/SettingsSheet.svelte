@@ -10,6 +10,8 @@
   import type { AiProvider, AiSettings } from "../api";
   import { BROWSER_MODELS, allowServer, deleteDownloaded, downloadedModels, pickModel, type Downloaded, type Readiness } from "../ai/models";
   import { VISION_MODELS } from "../ai/vision";
+  import ModelGate from "./ModelGate.svelte";
+  import { suggestions } from "../ai/suggestions.svelte";
   import SoundSettings from "./SoundSettings.svelte";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -32,11 +34,11 @@
     aboutButton.focus({ preventScroll: true });
   }
 
-  const sections = ["General", "Themes", "Sounds"] as const;
+  const sections = ["General", "AI", "Themes", "Sounds"] as const;
   let section = $state<(typeof sections)[number]>("General");
-  // AI Fix asks for Settings to show its model, which is under General.
+  // AI Fix asks for Settings to show its model, which is under AI.
   $effect(() => {
-    if (app.settingsAsk) section = "General";
+    if (app.settingsAsk) section = "AI";
   });
 
   function navigateTabs(e: KeyboardEvent) {
@@ -85,7 +87,7 @@
   function statusText(s: { name: string; r: Readiness }): string {
     switch (s.r.state) {
       case "ready": return `${s.name} is ready.`;
-      case "download": return `${s.name} will be downloaded (${s.r.size}) the first time you use AI Fix.`;
+      case "download": return `${s.name} will be downloaded (${s.r.size}) the first time you use it.`;
       case "downloading": return `Chrome is downloading ${s.name}.`;
       case "permission": return "TypeToTeX needs your permission to reach the server.";
       case "unavailable": return s.r.reason;
@@ -99,12 +101,16 @@
     downloads = await downloadedModels().catch(() => []);
   }
   $effect(() => {
-    if (open) refreshDownloads();
+    if (open) {
+      refreshDownloads();
+      void suggestions.refresh();
+    }
   });
   async function remove(m: Downloaded) {
     deleting = m.id;
     try {
       await deleteDownloaded(m.id);
+      void suggestions.refresh();
       app.notify(`${m.name} was deleted from this computer.`);
     } catch (e) {
       app.notify(`Couldn't delete ${m.name}: ${String(e)}`, "error");
@@ -160,6 +166,11 @@
       <input type="checkbox" checked={app.settings.tidyPaste} onchange={(e) => app.updateSettings({ tidyPaste: e.currentTarget.checked })} />
     </label>
 
+    <label class="row">
+      <span>Save images as PDF too<small>PNG and JPG images you upload get a PDF beside them, and pasted pictures are saved as PDF. The quality stays the same. For images you already have: Convert images to PDF, in the command palette (Ctrl+K).</small></span>
+      <input type="checkbox" checked={app.settings.imagesToPdf} onchange={(e) => app.updateSettings({ imagesToPdf: e.currentTarget.checked })} />
+    </label>
+
     <h3>Compiling</h3>
     <label class="row">
       <span>Compile when saving</span>
@@ -194,9 +205,33 @@
       <button bind:this={aboutButton} class="btn" onclick={showAbout}>About the built-in TeX…</button>
     </div>
 
-    <h3>AI assistant</h3>
+    <h3>About</h3>
+    <div class="row">
+      <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
+    </div>
+  </div>
+
+  <div role="tabpanel" id="settings-panel-AI" aria-labelledby="settings-tab-AI" hidden={section !== "AI"}>
+    <h3>While you write</h3>
     <label class="row">
-      <span>Model for AI Fix<small>Runs on your computer: the document isn't sent anywhere.</small></span>
+      <span>Suggest words<small>A list as you type: words from your project first, then common academic words and similar words. Tab takes the first, ↓ picks another, Esc closes it, Ctrl+Space opens it. Needs no AI model.</small></span>
+      <input type="checkbox" checked={app.settings.wordHints} onchange={(e) => app.updateSettings({ wordHints: e.currentTarget.checked })} />
+    </label>
+    <label class="row">
+      <span>Suggest the rest of the sentence<small>An AI model continues in grey text when you pause after a space. Tab accepts, Ctrl+→ takes one word, Esc dismisses, Alt+\ asks now. It stops before any number or citation your text doesn't have.</small></span>
+      <input type="checkbox" checked={ai.suggestions} onchange={(e) => setAi({ suggestions: e.currentTarget.checked })} />
+    </label>
+    {#if ai.suggestions && ai.provider !== "off"}
+      <div class="row model">
+        <span>{suggestions.model ? `On, with ${suggestions.model}.` : suggestions.model === null ? "Needs a model on this computer." : "Looking for a model…"}</span>
+        {#if suggestions.model === null && suggestions.setup.phase === "idle"}<button class="btn" onclick={() => suggestions.turnOn()}>Set it up</button>{/if}
+      </div>
+      <ModelGate run={suggestions.setup} purpose="Autocomplete" working="Getting ready…" onclose={() => {}} />
+    {/if}
+
+    <h3>Models</h3>
+    <label class="row">
+      <span>Model<small>For AI Fix, autocomplete and improving your writing. Runs on your computer: the document isn't sent anywhere.</small></span>
       <select value={ai.provider} onchange={(e) => setAi({ provider: e.currentTarget.value as AiProvider })}>
         {#each providers as [value, label] (value)}<option {value}>{label}</option>{/each}
       </select>
@@ -231,12 +266,12 @@
 
     {#if ai.provider === "server"}
       <label class="row">
-        <span>Vision model name<small>For describing image figures, a model that can see, such as qwen2.5-vl-3b-instruct or gemma-3-4b-it. Leave empty to use the model above. PDF figures with words in them work with either.</small></span>
+        <span>Vision model name<small>For figures, and tables and formulas in pictures: a model that can see, such as qwen2.5-vl-3b-instruct or gemma-3-4b-it. Leave empty to use the model above. PDF figures with words in them work with either.</small></span>
         <input type="text" value={ai.serverVisionModel} placeholder={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverVisionModel: e.currentTarget.value.trim() })} />
       </label>
     {:else if ai.provider !== "off"}
       <label class="row">
-        <span>Model for image figures<small>{ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first describe an image, after you agree; PDF figures with words in them don't need it.</small></span>
+        <span>Model for pictures<small>Describes figures and copies tables and formulas from pictures. It can also write, so autocomplete and grammar use it when no other model is downloaded. {ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first use it, after you agree.</small></span>
         <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value })}>
           {#each VISION_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
         </select>
@@ -259,19 +294,9 @@
     {/each}
 
     <label class="row">
-      <span>Suggest as you type<small>Grey text shows how a sentence might go on, from a model that's ready (nothing is downloaded for it). Tab accepts, Ctrl+→ takes one word, Esc dismisses, Alt+\ asks now.</small></span>
-      <input type="checkbox" checked={ai.suggestions} onchange={(e) => setAi({ suggestions: e.currentTarget.checked })} />
-    </label>
-
-    <label class="row">
       <span>Point out figures without a description<small>For readers using a screen reader. A Describe button drafts one, which you check before it goes in.</small></span>
       <input type="checkbox" checked={ai.figureNotes} onchange={(e) => setAi({ figureNotes: e.currentTarget.checked })} />
     </label>
-
-    <h3>About</h3>
-    <div class="row">
-      <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
-    </div>
   </div>
 
   <div role="tabpanel" id="settings-panel-Themes" aria-labelledby="settings-tab-Themes" hidden={section !== "Themes"}>

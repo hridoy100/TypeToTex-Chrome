@@ -11,9 +11,16 @@
 import type { AiProvider, AiSettings } from "./settings";
 import { VISION_MODELS, browserVisionModel, deleteVisionModel, visionModelDownloaded, visionModelSize } from "./vision";
 
+export interface Turn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface ChatRequest {
   system: string;
   user: string;
+  /** Earlier messages of the conversation, oldest first. */
+  history?: Turn[];
   /** JSON Schema the reply must follow, for models that support it. */
   schema?: object;
   /** Higher gives more varied answers; for a second try. */
@@ -22,6 +29,13 @@ export interface ChatRequest {
   images?: Blob[];
   /** Longest reply, in tokens; for short answers such as suggestions. */
   maxTokens?: number;
+  /**
+   * The reply copies what's given (a table, a paragraph to correct), so the same words may
+   * come again and again, and small print matters more than speed.
+   */
+  exact?: boolean;
+  /** Told the reply so far, by models that can show it. */
+  onText?: (soFar: string) => void;
   signal?: AbortSignal;
 }
 
@@ -62,6 +76,7 @@ async function dataUrl(image: Blob): Promise<string> {
 
 interface LanguageModelSession {
   prompt(input: string | object[], options?: { signal?: AbortSignal; responseConstraint?: object }): Promise<string>;
+  promptStreaming?(input: string | object[], options?: { signal?: AbortSignal }): ReadableStream<string>;
   destroy(): void;
 }
 interface LanguageModelApi {
@@ -97,14 +112,20 @@ function chromeModelFor(io: typeof TEXT_IO | typeof IMAGE_IO): Model {
       });
       session.destroy();
     },
-    async chat({ system, user, schema, images, signal }) {
+    async chat({ system, user, history = [], schema, images, onText, signal }) {
       const api = languageModel();
       if (!api) throw "Chrome's built-in model isn't available";
-      const session = await api.create({ ...(images?.length ? IMAGE_IO : TEXT_IO), initialPrompts: [{ role: "system", content: system }], signal });
+      const session = await api.create({ ...(images?.length ? IMAGE_IO : TEXT_IO), initialPrompts: [{ role: "system", content: system }, ...history], signal });
       try {
         const input = images?.length
           ? [{ role: "user", content: [{ type: "text", value: user }, ...images.map((value) => ({ type: "image", value }))] }]
           : user;
+        if (onText && !schema && session.promptStreaming) {
+          const reader = session.promptStreaming(input, { signal }).getReader();
+          let soFar = "";
+          for (let part = await reader.read(); !part.done; part = await reader.read()) onText((soFar += part.value));
+          return soFar;
+        }
         return await session.prompt(input, { signal, responseConstraint: schema });
       } finally {
         session.destroy();
@@ -159,7 +180,7 @@ function webllmModel(model: string): Model {
     async prepare(progress) {
       await load(progress);
     },
-    async chat({ system, user, schema, images, temperature = 0.2, maxTokens = 1024, signal }) {
+    async chat({ system, user, history = [], schema, images, temperature = 0.2, maxTokens = 1024, onText, signal }) {
       const e = await load(() => {});
       const content = images?.length
         ? [{ type: "text" as const, text: user }, ...(await Promise.all(images.map(dataUrl))).map((url) => ({ type: "image_url" as const, image_url: { url } }))]
@@ -169,15 +190,22 @@ function webllmModel(model: string): Model {
       signal?.addEventListener("abort", stop);
       generating++;
       try {
-        const reply = await e.chat.completions.create({
+        const request = {
           // Vision models take no system message: it goes in front of the request instead.
           messages: images?.length
             ? [{ role: "user", content: Array.isArray(content) ? [{ type: "text" as const, text: `${system}\n\n${user}` }, ...content.slice(1)] : content }]
-            : [{ role: "system", content: system }, { role: "user", content }],
+            : [{ role: "system", content: system }, ...history, { role: "user", content }],
           temperature,
           max_tokens: maxTokens,
           response_format: schema ? { type: "json_object", schema: JSON.stringify(schema) } : undefined,
-        });
+        } satisfies import("@mlc-ai/web-llm").ChatCompletionRequest;
+        if (onText) {
+          let soFar = "";
+          for await (const part of await e.chat.completions.create({ ...request, stream: true })) onText((soFar += part.choices[0]?.delta?.content ?? ""));
+          if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+          return soFar;
+        }
+        const reply = await e.chat.completions.create(request);
         if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
         return reply.choices[0]?.message?.content ?? "";
       } finally {
@@ -210,7 +238,7 @@ export async function downloadedModels(): Promise<Downloaded[]> {
   for (const m of VISION_MODELS) {
     if (!(await visionModelDownloaded(m.id).catch(() => false))) continue;
     const bytes = await visionModelSize(m.id).catch(() => 0);
-    out.push({ id: m.id, name: m.name, use: "Image figures", size: bytes ? inWords(bytes) : m.size });
+    out.push({ id: m.id, name: m.name, use: "Pictures and writing", size: bytes ? inWords(bytes) : m.size });
   }
   return out;
 }
@@ -260,6 +288,29 @@ export async function allowServer(url: string): Promise<boolean> {
   return p.request({ origins: [origin] });
 }
 
+/** The text of a streamed reply: lines of `data: {…}`, which may be cut anywhere. */
+export async function readEvents(body: ReadableStream<Uint8Array>, onText: (soFar: string) => void): Promise<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let soFar = "";
+  let rest = "";
+  const take = (line: string) => {
+    const data = /^data:\s*(\{.*)$/.exec(line.trim())?.[1];
+    if (!data) return;
+    const part = JSON.parse(data) as { error?: { message?: string }; choices?: Array<{ delta?: { content?: string } }> };
+    if (part.error) throw part.error.message ?? "The model server stopped with an error.";
+    const text = part.choices?.[0]?.delta?.content;
+    if (text) onText((soFar += text));
+  };
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    const lines = (rest + decoder.decode(part.value, { stream: true })).split("\n");
+    rest = lines.pop()!;
+    lines.forEach(take);
+  }
+  take(rest);
+  return soFar;
+}
+
 function serverModel(url: string, model: string): Model {
   const base = url.replace(/\/+$/, "");
   return {
@@ -279,7 +330,7 @@ function serverModel(url: string, model: string): Model {
       }
     },
     async prepare() {},
-    async chat({ system, user, schema, images, temperature = 0.2, maxTokens, signal }) {
+    async chat({ system, user, history = [], schema, images, temperature = 0.2, maxTokens, onText, signal }) {
       const content = images?.length
         ? [{ type: "text", text: user }, ...(await Promise.all(images.map(dataUrl))).map((url) => ({ type: "image_url", image_url: { url } }))]
         : user;
@@ -291,9 +342,9 @@ function serverModel(url: string, model: string): Model {
           body: JSON.stringify({
             model,
             temperature,
-            stream: false,
+            stream: !!onText && !schema,
             ...(maxTokens ? { max_tokens: maxTokens } : {}),
-            messages: [{ role: "system", content: system }, { role: "user", content }],
+            messages: [{ role: "system", content: system }, ...history, { role: "user", content }],
             ...(format ? { response_format: format } : {}),
           }),
         });
@@ -303,10 +354,11 @@ function serverModel(url: string, model: string): Model {
       if (!r.ok) {
         const body = await r.text();
         if (images?.length && /image|vision|multimodal/i.test(body)) {
-          throw `${model} can't look at images. To describe image figures, load a vision model in your server (such as Qwen2.5-VL or Gemma 3) and enter its name under \"Vision model name\" in Settings.`;
+          throw `${model} can't look at images. For pictures, load a vision model in your server (such as Qwen2.5-VL or Gemma 3) and enter its name under \"Vision model name\" in Settings.`;
         }
         throw `The model server answered ${r.status}: ${body.slice(0, 200)}`;
       }
+      if (onText && r.body && r.headers.get("content-type")?.includes("text/event-stream")) return readEvents(r.body, onText);
       const body = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> };
       return body.choices?.[0]?.message?.content ?? "";
     },
@@ -334,13 +386,48 @@ export async function pickVisionModel(s: AiSettings): Promise<Model | null> {
   if (s.provider === "off") return null;
   if (s.provider === "server") return serverModel(s.serverUrl, s.serverVisionModel || s.serverModel);
   if (s.provider === "chrome") return chromeVisionModel;
-  if (s.provider === "auto" && (await chromeVisionModel.readiness()).state !== "unavailable") return chromeVisionModel;
-  return browserVisionModel(s.visionModel);
+  const own = browserVisionModel(s.visionModel);
+  if (s.provider === "webllm") return own;
+  // Whichever is ready, before one that would have to be downloaded.
+  const chrome = (await chromeVisionModel.readiness()).state;
+  if (chrome === "ready") return chromeVisionModel;
+  return chrome === "unavailable" || (await isReady(own)) ? own : chromeVisionModel;
 }
 
-/** The model to use: for "auto", Chrome's own when it has one, else the browser model. */
+const isReady = async (m: Model) => (await m.readiness().catch(() => null))?.state === "ready";
+
+/**
+ * The model to use: for "auto", Chrome's own or the browser model, whichever is ready; if
+ * neither is, Chrome's own when it can be had.
+ */
 export async function pickModel(s: AiSettings): Promise<Model | null> {
   if (s.provider !== "auto") return modelFor(s);
   const builtIn = await chromeModel.readiness();
-  return builtIn.state === "unavailable" ? webllmModel(s.model) : chromeModel;
+  if (builtIn.state === "ready") return chromeModel;
+  const browser = webllmModel(s.model);
+  return builtIn.state === "unavailable" || (await isReady(browser)) ? browser : chromeModel;
+}
+
+/**
+ * A model for writing (suggestions, grammar): the usual one, or the vision model when that's
+ * the one that's downloaded. It writes text too, so nothing more has to be fetched.
+ */
+export async function pickWriter(s: AiSettings): Promise<Model | null> {
+  const usual = await pickModel(s);
+  if (!usual || (s.provider !== "auto" && s.provider !== "webllm") || (await isReady(usual))) return usual;
+  const vision = browserVisionModel(s.visionModel);
+  return (await isReady(vision)) ? vision : usual;
+}
+
+/**
+ * A model for answering questions about the project. The vision model is the larger of the
+ * browser ones and made for talking rather than code, so it goes first when it's there.
+ */
+export async function pickAnswerer(s: AiSettings): Promise<Model | null> {
+  if (s.provider === "auto" && (await chromeModel.readiness()).state === "ready") return chromeModel;
+  if (s.provider === "auto" || s.provider === "webllm") {
+    const vision = browserVisionModel(s.visionModel);
+    if (await isReady(vision)) return vision;
+  }
+  return pickWriter(s);
 }

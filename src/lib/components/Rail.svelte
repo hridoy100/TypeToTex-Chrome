@@ -2,16 +2,19 @@
   import FileTree from "./FileTree.svelte";
   import OutlinePanel from "./OutlinePanel.svelte";
 
-  let { tab = $bindable("files") }: { tab?: "files" | "outline" } = $props();
+  import ChatPanel from "./ChatPanel.svelte";
+
+  let { tab = $bindable("files") }: { tab?: "files" | "outline" | "chat" } = $props();
 </script>
 
 <div class="rail">
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected={tab === "files"} class:on={tab === "files"} onclick={() => (tab = "files")}>Files</button>
     <button role="tab" aria-selected={tab === "outline"} class:on={tab === "outline"} onclick={() => (tab = "outline")}>Outline</button>
+    <button role="tab" aria-selected={tab === "chat"} class:on={tab === "chat"} onclick={() => (tab = "chat")}>Chat</button>
   </div>
   <div class="panel">
-    {#if tab === "files"}<FileTree />{:else}<OutlinePanel />{/if}
+    {#if tab === "files"}<FileTree />{:else if tab === "outline"}<OutlinePanel />{:else}<ChatPanel />{/if}
   </div>
 </div>
 

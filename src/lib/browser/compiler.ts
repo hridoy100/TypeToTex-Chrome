@@ -38,10 +38,17 @@ const stemOf = (file: string) => file.slice(file.lastIndexOf("/") + 1).replace(/
 /** Name of the generated wrapper for "current file only" builds. */
 const PART_ENTRY = ".typetotex-part.tex";
 
+/** What a trial run that never ends is reported as. */
+export const ENDLESS = "TeX never finished. Something here makes it go round in circles.";
+
 export class Compiler {
   private worker: Worker | null = null;
   private ready: Promise<void> | null = null;
-  private pending = new Map<number, { resolve: (r: CompileResult) => void; reject: (e: unknown) => void }>();
+  /** Runs waiting for the worker, in order; it does the first. */
+  private pending = new Map<number, { resolve: (r: CompileResult) => void; reject: (e: unknown) => void; limit: number | null }>();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** How long each project's last whole build took, in ms. */
+  private took = new Map<string, number>();
   private nextId = 1;
   private cancelled = false;
   /** .aux/.bbl files from the last build of each job, per project. */
@@ -61,6 +68,7 @@ export class Compiler {
         if (msg.type === "error" && !p) return reject(msg.message);
         if (!p) return;
         this.pending.delete(msg.id);
+        this.watch();
         if (msg.type === "result") p.resolve(msg.result);
         else p.reject(msg.message);
       };
@@ -78,18 +86,43 @@ export class Compiler {
   cancel() {
     if (!this.worker || !this.pending.size) return;
     this.cancelled = true;
-    this.worker.terminate();
+    this.halt();
+  }
+
+  private halt() {
+    clearTimeout(this.timer);
+    this.worker?.terminate();
     this.worker = null;
     this.ready = null;
     for (const [, p] of this.pending) p.reject("cancelled");
     this.pending.clear();
   }
 
-  private async run(job: CompileJob, transfer: Transferable[]): Promise<CompileResult> {
+  /** Stop the run the worker is on when it goes over its limit: some mistakes make TeX loop forever. */
+  private watch() {
+    clearTimeout(this.timer);
+    const first = this.pending.entries().next().value;
+    if (!first || first[1].limit === null) return;
+    const [id, { reject, limit }] = first;
+    this.timer = setTimeout(() => {
+      this.pending.delete(id);
+      reject(ENDLESS);
+      this.halt();
+    }, limit!);
+  }
+
+  /** The limit for a trial run: well over what the document usually takes. */
+  private limit(root: string): number {
+    const took = this.took.get(root);
+    return took === undefined ? 60_000 : Math.max(15_000, took * 4);
+  }
+
+  private async run(job: CompileJob, transfer: Transferable[], limit: number | null = null): Promise<CompileResult> {
     await this.start();
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, limit });
+      if (this.pending.size === 1) this.watch();
       this.worker!.postMessage({ type: "compile", id, job }, transfer);
     });
   }
@@ -103,8 +136,11 @@ export class Compiler {
    * change compiles. Nothing is written to the project and the references kept
    * between builds are left as they were. Returns the problems TeX reported.
    */
-  async check(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, overrides: Record<string, string>): Promise<Diagnostic[]> {
-    const source = overrides[mainFile] ?? (await ws.read(mainFile));
+  async check(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, changed: Record<string, string | Uint8Array>): Promise<Diagnostic[]> {
+    // Handed over to the worker, so a copy: the caller may still need its bytes.
+    const overrides = Object.fromEntries(Object.entries(changed).map(([p, c]) => [p, typeof c === "string" ? c : c.slice()]));
+    const given = overrides[mainFile];
+    const source = typeof given === "string" ? given : await ws.read(mainFile);
     const asked = chosen ?? engineFromMagicComment(source) ?? "pdflatex";
     const engine: Engine = asked === "lualatex" ? "xelatex" : asked;
     const stem = stemOf(mainFile);
@@ -128,7 +164,13 @@ export class Compiler {
       });
     }
     const transfer = files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
-    const result = await this.run({ engine, mode: "fast", stem, entry: mainFile, files, dirs, carry: carried.map((f) => ({ ...f })) }, transfer);
+    let result: CompileResult;
+    try {
+      result = await this.run({ engine, mode: "fast", stem, entry: mainFile, files, dirs, carry: carried.map((f) => ({ ...f })) }, transfer, this.limit(root));
+    } catch (e) {
+      if (e === ENDLESS) return [{ severity: "error", file: null, line: null, message: ENDLESS }];
+      throw e;
+    }
     const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles, mainFile, overrides);
     return [...hints(found), ...found];
   }
@@ -149,7 +191,7 @@ export class Compiler {
     const transfer = files.map((f) => (f.contents as Uint8Array).buffer as ArrayBuffer);
     files.push({ path: PART_ENTRY, contents: document });
     const carry = carried.map((f) => ({ ...f, path: f.path === `${main}.aux` ? `${stem}.aux` : f.path }));
-    const { pdf, log } = await this.run({ engine: asked === "lualatex" ? "xelatex" : asked, mode: "fast", stem, entry: PART_ENTRY, files, dirs, carry }, transfer);
+    const { pdf, log } = await this.run({ engine: asked === "lualatex" ? "xelatex" : asked, mode: "fast", stem, entry: PART_ENTRY, files, dirs, carry }, transfer, this.limit(root));
     return { pdf, log };
   }
 
@@ -213,6 +255,7 @@ export class Compiler {
     }
 
     carried.set(stem, result.carry);
+    this.took.set(root, performance.now() - started);
     // Only speeds up the next visit, so a file Chrome won't write must not fail the build.
     await saveCarry(ws, stem, result.carry).catch(() => {});
     const pdfPath = `${OUT_DIR}/${stem}.pdf`;
@@ -243,10 +286,12 @@ export class Compiler {
 }
 
 /** Find the line of errors TeX reported without one, by looking in the .tex sources. Only reads them when needed. */
-async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; handle: FileSystemFileHandle }>, mainFile: string, overrides: Record<string, string> = {}): Promise<Diagnostic[]> {
+async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; handle: FileSystemFileHandle }>, mainFile: string, overrides: Record<string, string | Uint8Array> = {}): Promise<Diagnostic[]> {
   const sources: Record<string, string> = {};
   for (const { path, handle } of handles) {
-    if (path.endsWith(".tex")) sources[path] = overrides[path] ?? (await (await handle.getFile()).text());
+    if (!path.endsWith(".tex")) continue;
+    const given = overrides[path];
+    sources[path] = typeof given === "string" ? given : await (await handle.getFile()).text();
   }
   // TeX notices some mistakes far from where they are: trace them back. Then note figures
   // that screen-reader users would get no description of.

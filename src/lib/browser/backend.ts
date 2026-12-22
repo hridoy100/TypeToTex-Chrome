@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS: Settings = {
   editorFontSize: 14,
   wordWrap: true,
   tidyPaste: true,
+  imagesToPdf: false,
+  wordHints: true,
   compileOnSave: true,
   compileMode: "full",
   editorTheme: "typetotex",

@@ -47,6 +47,10 @@ export interface Settings {
   wordWrap: boolean;
   /** Join lines broken mid-sentence in pasted text. */
   tidyPaste: boolean;
+  /** Give images added to the project a PDF version. */
+  imagesToPdf: boolean;
+  /** List words while writing, and show how a common phrase goes on. */
+  wordHints: boolean;
   compileOnSave: boolean;
   /** What the Compile button runs: full, fast, draft or part (current file only). */
   compileMode: "full" | "fast" | "draft" | "part";
@@ -161,13 +165,14 @@ export const api = {
   projectTree: () => call<Entry[]>("project_tree"),
   readFile: (path: string) => call<string>("read_file", { path }),
   writeFile: (path: string, contents: string) => call<void>("write_file", { path, contents }),
+  writeBinary: (path: string, contents: Blob) => call<void>("write_file", { path, contents }),
   createEntry: (path: string, isDir: boolean) => call<void>("create_entry", { path, isDir }),
   renameEntry: (from: string, to: string) => call<void>("rename_entry", { from, to }),
   deleteEntry: (path: string) => call<void>("delete_entry", { path }),
   readBinary: async (path: string) => new Uint8Array(await call<ArrayBuffer>("read_binary", { path })),
   compile: (mainFile: string, engine: Engine | null = null, mode = "full", file: string | null = null) => call<BuildOutcome>("compile", { mainFile, engine, mode, file }),
   /** Typeset once with files replaced in memory; nothing is written. Returns TeX's problems. */
-  checkFix: (mainFile: string, engine: Engine | null, overrides: Record<string, string>) => call<Diagnostic[]>("check_fix", { mainFile, engine, overrides }),
+  checkFix: (mainFile: string, engine: Engine | null, overrides: Record<string, string | Uint8Array>) => call<Diagnostic[]>("check_fix", { mainFile, engine, overrides }),
   /** Typeset a document made up in memory in place of the main one; nothing is written. */
   typeset: (mainFile: string, engine: Engine | null, document: string) => call<{ pdf: Uint8Array | null; log: string }>("typeset", { mainFile, engine, document }),
   cleanBuild: () => call<void>("clean_build"),

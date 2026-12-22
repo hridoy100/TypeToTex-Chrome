@@ -13,6 +13,14 @@
   import NewProject from "./lib/components/NewProject.svelte";
   import SettingsSheet from "./lib/components/SettingsSheet.svelte";
   import TableSheet from "./lib/components/TableSheet.svelte";
+  import PictureSheet from "./lib/components/PictureSheet.svelte";
+  import ConvertSheet from "./lib/components/ConvertSheet.svelte";
+  import { converter } from "./lib/pictures/converter.svelte";
+  import WritingSheet from "./lib/components/WritingSheet.svelte";
+  import SuggestionsChip from "./lib/components/SuggestionsChip.svelte";
+  import { pictures } from "./lib/pictures/pictures.svelte";
+  import { chat } from "./lib/chat/chat.svelte";
+  import { writing } from "./lib/writing/writing.svelte";
   import BlockSheets from "./lib/components/BlockSheets.svelte";
   import { mover, resizer } from "./lib/blocks/blocks.svelte";
   import { tables } from "./lib/tables/tables.svelte";
@@ -29,7 +37,7 @@
   // The side panel's open state and width are remembered between launches.
   let railOpen = $state(localStorage.getItem("typetotex.rail") !== "closed");
   $effect(() => localStorage.setItem("typetotex.rail", railOpen ? "open" : "closed"));
-  let railTab = $state<"files" | "outline">("files");
+  let railTab = $state<"files" | "outline" | "chat">("files");
   let paletteOpen = $state(false);
   let texSetupOpen = $state(false);
   let newProjectOpen = $state(false);
@@ -77,6 +85,7 @@
           run: () => app.updateSettings({ compileMode: m.id }),
         })),
         { id: "refresh", title: "Refresh files", run: () => app.refreshTree() },
+        { id: "images-pdf", title: "Convert images to PDF (PNG, JPG)", run: () => converter.open() },
         { id: "save", title: "Save", hint: "Ctrl S", run: () => app.saveAndMaybeCompile() },
         { id: "save-all", title: "Save all files", hint: "Ctrl ⇧ S", run: () => app.saveAll(true) },
         { id: "sync", title: "Show this line in the PDF", hint: "Ctrl Alt J", run: () => app.syncToPdf() },
@@ -84,6 +93,9 @@
       list.push(
         { id: "files", title: "Show files", run: () => { railOpen = true; railTab = "files"; } },
         { id: "outline", title: "Show outline", run: () => { railOpen = true; railTab = "outline"; } },
+        { id: "chat", title: "Chat with the AI about the document", hint: "Ctrl ⇧ E", run: () => chat.open() },
+        { id: "ask-project", title: "Ask about the whole project", run: () => chat.open("project") },
+        { id: "ask-figure", title: "Ask about a figure (for screen readers too)", run: () => void chat.openFigure() },
         ...LAYOUTS.map((l) => ({
           id: "layout:" + l.id,
           title: `Layout: ${l.name}`,
@@ -103,6 +115,8 @@
       );
       if (app.active?.endsWith(".tex")) {
         const path = app.active;
+        list.push({ id: "writing", title: "Improve writing: fix grammar, make clearer or shorten", hint: "Ctrl ⇧ G", run: () => writing.open(path) });
+        list.push({ id: "picture", title: "Table or formula from a picture", run: () => pictures.open(path) });
         list.push({ id: "table", title: "Improve the table at the cursor", run: () => tables.open(path, app.cursorLine) });
         list.push({ id: "resize", title: "Resize the figure, table or selection", run: () => resizer.open(path) });
         list.push({ id: "move-part", title: "Move the figure, table or selection to another file", run: () => mover.open(path) });
@@ -116,9 +130,23 @@
   }
   let railWidth = $state(Math.min(420, Math.max(160, Number(localStorage.getItem("typetotex.railWidth")) || 240)));
   $effect(() => localStorage.setItem("typetotex.railWidth", String(railWidth)));
+  // The chat has sentences and code to show, so it keeps a wider size of its own.
+  let chatWidth = $state(Math.min(620, Math.max(240, Number(localStorage.getItem("typetotex.chatWidth")) || 340)));
+  $effect(() => localStorage.setItem("typetotex.chatWidth", String(chatWidth)));
+  let chatAsks = 0;
+  $effect(() => {
+    if (chat.asks === chatAsks) return;
+    chatAsks = chat.asks;
+    railOpen = true;
+    railTab = "chat";
+  });
+  $effect(() => {
+    const path = app.project?.root ?? "";
+    untrack(() => chat.watch(path));
+  });
 
   /** Activity bar: a second click on the open panel's icon closes the panel. */
-  function showPanel(tab: "files" | "outline") {
+  function showPanel(tab: "files" | "outline" | "chat") {
     if (railOpen && railTab === tab) railOpen = false;
     else { railOpen = true; railTab = tab; }
   }
@@ -174,8 +202,13 @@
 
   function dragRail(e: PointerEvent) {
     const startX = e.clientX;
-    const start = railWidth;
-    track(e, (ev) => (railWidth = Math.min(420, Math.max(160, start + ev.clientX - startX))));
+    const chatting = railTab === "chat";
+    const start = chatting ? chatWidth : railWidth;
+    track(e, (ev) => {
+      const width = start + ev.clientX - startX;
+      if (chatting) chatWidth = Math.min(620, Math.max(240, width));
+      else railWidth = Math.min(420, Math.max(160, width));
+    });
   }
 
   function dragSplit(e: PointerEvent) {
@@ -228,6 +261,9 @@
     if (e.key.toLowerCase() === "k" || (e.shiftKey && e.key.toLowerCase() === "p")) {
       e.preventDefault();
       paletteOpen = !paletteOpen;
+    } else if (e.shiftKey && e.key.toLowerCase() === "e" && app.project) {
+      e.preventDefault();
+      chat.open();
     } else if (e.key.toLowerCase() === "o") {
       e.preventDefault();
       openFolder();
@@ -262,12 +298,13 @@
         <button class="act" aria-label={railOpen ? "Hide side panel" : "Show side panel"} title="{railOpen ? 'Hide' : 'Show'} side panel (Ctrl+\)" onclick={() => (railOpen = !railOpen)}><Icon name="menu" size={18} /></button>
         <button class="act" class:on={railOpen && railTab === "files"} aria-label="Files" title="Files" aria-pressed={railOpen && railTab === "files"} onclick={() => showPanel("files")}><Icon name="files" size={18} /></button>
         <button class="act" class:on={railOpen && railTab === "outline"} aria-label="Outline" title="Outline" aria-pressed={railOpen && railTab === "outline"} onclick={() => showPanel("outline")}><Icon name="outline" size={18} /></button>
+        <button class="act" class:on={railOpen && railTab === "chat"} aria-label="Chat" title="Chat with the AI (Ctrl+Shift+E)" aria-pressed={railOpen && railTab === "chat"} onclick={() => (railOpen && railTab === "chat" ? showPanel("chat") : chat.open())}><Icon name="chat" size={18} /></button>
         <button class="act" aria-label="Search" title="Search commands and files (Ctrl+K)" onclick={() => (paletteOpen = true)}><Icon name="search" size={18} /></button>
         <span class="grow"></span>
         <button class="act" aria-label="Settings" title="Settings (Ctrl+,)" onclick={() => (settingsOpen = true)}><Icon name="gear" size={18} /></button>
       </nav>
       {#if railOpen}
-        <nav class="rail" style:width="{railWidth}px"><Rail bind:tab={railTab} /></nav>
+        <nav class="rail" style:width="{railTab === "chat" ? chatWidth : railWidth}px"><Rail bind:tab={railTab} /></nav>
         <div class="handle" role="separator" aria-orientation="vertical" onpointerdown={dragRail}></div>
       {/if}
       <div class="work {layout}" bind:this={workArea}>
@@ -275,6 +312,7 @@
           <Tabs />
           <div class="editor-host">
             <Editor />
+            <SuggestionsChip />
             {#if app.active && viewKind(app.active)}<FileViewer path={app.active} />{/if}
             {#if !app.active}<p class="empty">Pick a file on the left to start writing.</p>{/if}
           </div>
@@ -318,6 +356,9 @@
 <SettingsSheet bind:open={settingsOpen} />
 <TableSheet />
 <BlockSheets />
+<PictureSheet />
+<ConvertSheet />
+<WritingSheet />
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }

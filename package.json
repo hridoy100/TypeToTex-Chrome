@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/extension.mjs",
+    "build:measure": "vite build --mode measure && node scripts/extension.mjs --no-zip",
     "assets": "node scripts/fetch-busytex.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",

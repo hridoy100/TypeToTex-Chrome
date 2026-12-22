@@ -20,7 +20,7 @@ class AppStore {
   active = $state<string | null>(null);
   openPaths = $state<string[]>([]);
   buffers = $state<Record<string, Buffer>>({});
-  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, tidyPaste: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: DEFAULT_AI });
+  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, tidyPaste: true, imagesToPdf: false, wordHints: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: DEFAULT_AI });
   /** The document that gets compiled (the one with \documentclass). */
   mainFile = $state<string | null>(null);
   /** Engine chosen for this project; null follows % !TeX program, else pdfLaTeX. */
@@ -80,7 +80,7 @@ class AppStore {
     if (s) {
       const old = s as Settings & { quickCompile?: boolean };
       const compileMode = isCompileMode(s.compileMode) ? s.compileMode : old.quickCompile ? "draft" : "full";
-      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true, tidyPaste: s.tidyPaste ?? true,
+      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true, tidyPaste: s.tidyPaste ?? true, imagesToPdf: s.imagesToPdf ?? false, wordHints: s.wordHints ?? true,
         soundTyping: !!s.soundTyping, soundKeyboard: keyboardById(s.soundKeyboard ?? "").id, soundSuccess: !!s.soundSuccess, soundError: !!s.soundError, soundMilestones: !!s.soundMilestones,
         soundWordGoal: Number.isSafeInteger(s.soundWordGoal) && s.soundWordGoal > 0 ? s.soundWordGoal : 2000,
         soundEvents: loadSoundEvents(s.soundEvents, !!s.soundSuccess), soundTones: s.soundTones ?? {},
@@ -328,7 +328,15 @@ class AppStore {
     const added = await this.attempt(() => api.importFiles(sources, destDir));
     if (!added) return;
     await this.refreshTree();
-    this.notify(added.length === 1 ? `Added ${added[0]}` : `Added ${added.length} items to ${destDir || "the project"}`);
+    let also = "";
+    if (this.settings.imagesToPdf) {
+      const images = this.filePaths().filter((f) => added.some((a) => f === a || f.startsWith(`${a}/`)));
+      const { convertAdded } = await import("./pictures/converter.svelte");
+      const { made, failed } = await convertAdded(images);
+      if (made) also = made === 1 ? ", with a PDF version" : `, with ${made} PDF versions`;
+      if (failed.length) this.notify(`${failed.join(", ")} couldn't be made into a PDF.`, "error");
+    }
+    this.notify((added.length === 1 ? `Added ${added[0]}` : `Added ${added.length} items to ${destDir || "the project"}`) + also);
   }
 
   /** Move a file or folder into another folder ("" is the project root). */

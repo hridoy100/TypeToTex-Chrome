@@ -17,6 +17,7 @@ describe("ghostContext", () => {
   it("waits otherwise", () => {
     expect(at("We propose a ne|")).toBeNull();
     expect(at("We |")).toBeNull();
+    expect(at("We propose |")).not.toBeNull();
     expect(at("We propose a new | method")).toBeNull();
     expect(at("% a comment line here |")).toBeNull();
     expect(at("see \\ref{sec:intro, |")).toBeNull();

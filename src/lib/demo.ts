@@ -51,7 +51,7 @@ function buildTree(prefix = ""): Entry[] {
   return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 }
 
-let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "white", editorFontSize: 14, wordWrap: true, tidyPaste: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: { provider: "auto", model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", serverUrl: "http://localhost:11434/v1", serverModel: "qwen2.5-coder:7b" } };
+let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "white", editorFontSize: 14, wordWrap: true, tidyPaste: true, imagesToPdf: false, wordHints: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: { provider: "auto", model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", serverUrl: "http://localhost:11434/v1", serverModel: "qwen2.5-coder:7b" } };
 
 type Hook = (cmd: string, args: Record<string, any>, files: Map<string, string>) => Promise<unknown>;
 

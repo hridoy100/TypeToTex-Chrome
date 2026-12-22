@@ -6,3 +6,6 @@ vendor/
 *.zip
 *.log
 .DS_Store
+
+# Figures from other people's papers, used only by the test page
+src/eval/paper-figures/*.png

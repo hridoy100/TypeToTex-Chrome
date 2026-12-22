@@ -4,7 +4,7 @@
 // tested: known errors with a sure fix (a missing package) are handled by
 // rules, other errors become a prompt for a small language model, and its
 // reply becomes a change that the compiler then checks.
-import { closingLine, openingLine, parseProblem } from "../browser/structure";
+import { closingLine, openingLine, parseProblem, uncommented } from "../browser/structure";
 import type { Diagnostic } from "../api";
 
 /** A proposed change: replace lines `start`..`end` (1-based, inclusive) of `file`, and maybe load a package. */
@@ -15,6 +15,8 @@ export interface Proposal {
   /** The lines that were there when the change was made, to notice later edits. */
   original: string[];
   replacement: string[];
+  /** Lines to add at the end of the file as well. */
+  append?: string[];
   /** A package to load in the main document's preamble, or null. */
   usePackage: string | null;
   explanation: string;
@@ -111,6 +113,15 @@ export function missingPackage(d: Diagnostic): string | null {
   return null;
 }
 
+/** The packages that the commands and environments in a piece of LaTeX come from. */
+export function packagesUsed(text: string): string[] {
+  const found = [
+    ...[...text.matchAll(/\\begin\s*\{([^}]+)\}/g)].map((m) => ENVIRONMENT_PACKAGES[m[1]]),
+    ...[...text.matchAll(/\\([A-Za-z]+)/g)].map((m) => (Object.hasOwn(COMMAND_PACKAGES, m[1]) ? COMMAND_PACKAGES[m[1]] : undefined)),
+  ];
+  return [...new Set(found.filter((p) => p !== undefined))];
+}
+
 /** Packages that provide each other's commands, so loading one counts for the other. */
 const PROVIDED_BY: Record<string, string[]> = {
   graphicx: ["graphicx", "graphics"],
@@ -202,6 +213,90 @@ export function structureFix(d: Diagnostic, source: string | undefined): Proposa
     usePackage: null,
     explanation: `\\end{${problem.env}} at line ${d.line} has no \\begin. The ${problem.env}'s content starts at line ${before} (${brief(before)}), so \\begin{${problem.env}} goes before that.`,
     source: "rule",
+  };
+}
+
+// ---- Text outside the document ----------------------------------------
+
+const NO_BEGIN = /^Missing \\begin\{document\}/;
+const CLASS = /\\documentclass(?![A-Za-z])/;
+const BEGIN = /\\begin\s*\{document\}/;
+/** Preamble commands that lost their backslash, which TeX then reads as text. */
+const BARE_COMMAND = /^(\s*)(usepackage|newcommand|renewcommand|newtheorem|title|author|date|geometry|hypersetup|definecolor|graphicspath|usetikzlibrary|pagestyle|setlength|bibliographystyle|input)(?=\s*[*[{])/;
+
+/** A file with \documentclass and \begin{document}: one TeX can typeset by itself. */
+export function isWholeDocument(source: string): boolean {
+  const text = source.split("\n").map(uncommented).join("\n");
+  return CLASS.test(text) && BEGIN.test(text);
+}
+
+/** Whether TeX says the main file isn't a document because it lacks \documentclass. */
+export const lacksDocument = (d: Diagnostic, mainSource: string) => NO_BEGIN.test(d.message) && !CLASS.test(mainSource.split("\n").map(uncommented).join("\n"));
+
+/**
+ * TeX met text before \begin{document}. Either the file is only a piece of a document and gets
+ * the lines that make it one, or \begin{document} is missing, or the text is in the preamble
+ * and moves below it.
+ */
+export function documentFix(d: Diagnostic, mainFile: string, texts: Record<string, string>): Proposal | null {
+  const source = texts[mainFile];
+  if (!NO_BEGIN.test(d.message) || source === undefined) return null;
+  const lines = source.split("\n");
+  const code = lines.map(uncommented);
+  const begin = code.findIndex((l) => BEGIN.test(l));
+  const ending = code.some((l) => /\\end\s*\{document\}/.test(l)) ? [] : ["\\end{document}"];
+  const base = { file: mainFile, usePackage: null, source: "rule" as const };
+
+  if (!code.some((l) => CLASS.test(l))) {
+    if (begin >= 0) return null;
+    // Packages it loads itself stay above \begin{document}.
+    const head = code.reduce((n, l, i) => (/^\s*\\usepackage(?![A-Za-z])/.test(l) ? i + 1 : n), 0);
+    const loaded = loadedPackages(source);
+    const packages = packagesUsed(source).filter((p) => !isLoaded(p, loaded));
+    const kind = /\\chapter(?![A-Za-z])/.test(code.join("\n")) ? "report" : "article";
+    return {
+      ...base,
+      start: 1,
+      end: head,
+      original: lines.slice(0, head),
+      replacement: [`\\documentclass{${kind}}`, ...lines.slice(0, head), ...packages.map((p) => `\\usepackage{${p}}`), "\\begin{document}"],
+      append: ending,
+      explanation: `${mainFile} has only text, without the lines every LaTeX document needs. Adds \\documentclass and \\begin{document} at the top and \\end{document} at the end.`,
+    };
+  }
+
+  const inMain = d.file === mainFile && !!d.line;
+  if (inMain && (begin < 0 || d.line! - 1 < begin)) {
+    const line = lines[d.line! - 1] ?? "";
+    const bare = BARE_COMMAND.exec(line);
+    if (bare) {
+      return { ...base, start: d.line!, end: d.line!, original: [line], replacement: [line.replace(BARE_COMMAND, "$1\\$2")], explanation: `${bare[2]} at line ${d.line} has lost its backslash, so TeX reads it as text.` };
+    }
+  }
+  if (begin < 0) {
+    if (!inMain) return null;
+    return { ...base, start: d.line!, end: d.line! - 1, original: [], replacement: ["\\begin{document}"], append: ending, explanation: `The text starts at line ${d.line}, but there's no \\begin{document} before it.${ending.length ? " Adds that, and \\end{document} at the end." : ""}` };
+  }
+
+  // Text above \begin{document}: the paragraph, or the line that brings in the file with it.
+  let from = inMain ? d.line! - 1 : -1;
+  if (!inMain && d.file) {
+    if (/\\(usepackage|(re)?newcommand|def)(?![A-Za-z])/.test(texts[d.file] ?? "")) return null;
+    const name = d.file.replace(/\.tex$/, "");
+    from = code.findIndex((l, i) => i < begin && [...l.matchAll(/\\(?:input|include)\s*\{([^}]*)\}/g)].some((m) => m[1].trim().replace(/^\.\//, "").replace(/\.tex$/, "") === name));
+  }
+  if (from < 0 || from >= begin || !code[from].trim()) return null;
+  let to = from + 1;
+  const isText = (l: string) => !!l.trim() && !/^\s*\\/.test(l);
+  if (inMain && isText(code[from])) while (to < begin && isText(code[to])) to++;
+  const moved = lines.slice(from, to);
+  return {
+    ...base,
+    start: from + 1,
+    end: begin + 1,
+    original: lines.slice(from, begin + 1),
+    replacement: [...lines.slice(to, begin + 1), ...moved],
+    explanation: `${to - from > 1 ? `Lines ${from + 1}–${to} are` : `Line ${from + 1} is`} above \\begin{document}, where only settings can go. Moves ${to - from > 1 ? "them" : "it"} to just below.`,
   };
 }
 
@@ -853,6 +948,10 @@ export function applyProposal(p: Proposal, mainFile: string, texts: Record<strin
     const now = lines.slice(p.start - 1, p.end);
     if (now.length !== p.original.length || now.some((l, i) => l !== p.original[i])) return null;
     lines.splice(p.start - 1, p.original.length, ...p.replacement);
+    if (p.append?.length) {
+      while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+      lines.push(...p.append, "");
+    }
     out[p.file] = lines.join("\n");
   }
   if (p.usePackage) {

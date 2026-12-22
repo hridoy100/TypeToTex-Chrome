@@ -9,6 +9,8 @@ import { findTrigger } from "./completion";
 export interface Ghost {
   pos: number;
   text: string;
+  /** Only a start: the rest of the sentence may still come. */
+  partial?: boolean;
 }
 
 export interface GhostContext {
@@ -51,7 +53,7 @@ export const ghostField = StateField.define<Ghost | null>({
         else typed.push(inserted.toString());
       });
       const t = typed[0] ?? "";
-      if (simple && t && ghost.text.startsWith(t) && t.length < ghost.text.length) return { pos: ghost.pos + t.length, text: ghost.text.slice(t.length) };
+      if (simple && t && ghost.text.startsWith(t) && t.length < ghost.text.length) return { ...ghost, pos: ghost.pos + t.length, text: ghost.text.slice(t.length) };
       return null;
     }
     const sel = tr.state.selection.main;
@@ -73,11 +75,12 @@ export function ghostContext(state: EditorState, pos: number, explicit = false):
   if (/(^|[^\\])%/.test(before)) return null;
   if (findTrigger(before)) return null;
   if (!explicit) {
-    // Wait for a few words, ended by a space.
-    if (!/\S\s$/.test(before) || before.trim().split(/\s+/).length < 3) return null;
+    // Wait for a couple of words, ended by a space.
+    if (!/\S\s$/.test(before) || before.trim().split(/\s+/).length < 2) return null;
   }
-  const text = state.doc.toString();
-  return { prefix: text.slice(Math.max(0, pos - 3000), pos), suffix: text.slice(pos, pos + 800) };
+  // Enough to know what it's about; more would only make the model slower. From a line's start.
+  const start = pos > 2000 ? Math.min(state.doc.lineAt(pos - 2000).to + 1, line.from) : 0;
+  return { prefix: state.sliceDoc(Math.max(start, pos - 2400), pos), suffix: state.sliceDoc(pos, Math.min(state.doc.length, pos + 400)) };
 }
 
 function accept(view: EditorView, part?: "word"): boolean {
@@ -88,24 +91,28 @@ function accept(view: EditorView, part?: "word"): boolean {
   view.dispatch({
     changes: { from: ghost.pos, insert: text },
     selection: { anchor: end },
-    effects: setGhost.of(text.length < ghost.text.length ? { pos: end, text: ghost.text.slice(text.length) } : null),
+    effects: setGhost.of(text.length < ghost.text.length ? { ...ghost, pos: end, text: ghost.text.slice(text.length) } : null),
     userEvent: "input.complete",
   });
   return true;
 }
 
 export interface GhostOptions {
-  suggest: (ctx: GhostContext, signal: AbortSignal) => Promise<string | null>;
+  /** The rest of the sentence. `onText` is told it as far as it's known. */
+  suggest: (ctx: GhostContext, signal: AbortSignal, onText: (soFar: string) => void) => Promise<string | null>;
+  /** The next few words, at once, when they're all but certain. */
+  hint?: (state: EditorState, pos: number) => string | null;
   enabled: () => boolean;
   /** Quiet time after typing before asking, in milliseconds. */
   delay?: number;
 }
 
 export function ghostText(options: GhostOptions): Extension {
-  const delay = options.delay ?? 700;
+  const delay = options.delay ?? 450;
   const plugin = ViewPlugin.fromClass(
     class {
       timer: ReturnType<typeof setTimeout> | undefined;
+      hintTimer: ReturnType<typeof setTimeout> | undefined;
       abort: AbortController | null = null;
       constructor(readonly view: EditorView) {}
       update(u: ViewUpdate) {
@@ -115,12 +122,23 @@ export function ghostText(options: GhostOptions): Extension {
           const event = t.annotation(Transaction.userEvent);
           return event === "input.type" || event === "input";
         });
-        if (typed && !u.state.field(ghostField, false)) this.timer = setTimeout(() => this.request(), delay);
+        if (!typed) return;
+        const ghost = u.state.field(ghostField, false);
+        if (!ghost) this.hintTimer = setTimeout(() => this.hint(), 80);
+        if (!ghost || ghost.partial) this.timer = setTimeout(() => this.request(), delay);
       }
       cancel() {
         clearTimeout(this.timer);
+        clearTimeout(this.hintTimer);
         this.abort?.abort();
         this.abort = null;
+      }
+      hint() {
+        const { state } = this.view;
+        const pos = state.selection.main.head;
+        if (!state.selection.main.empty || completionStatus(state) === "active" || !/\s/.test(state.sliceDoc(pos - 1, pos)) || !ghostContext(state, pos, true)) return;
+        const text = options.hint?.(state, pos);
+        if (text) this.view.dispatch({ effects: setGhost.of({ pos, text, partial: true }) });
       }
       async request(explicit = false) {
         const { state } = this.view;
@@ -129,14 +147,22 @@ export function ghostText(options: GhostOptions): Extension {
         if (!explicit && completionStatus(state) === "active") return;
         const ctx = ghostContext(state, sel.head, explicit);
         if (!ctx) return;
+        // What's shown already stays, and the sentence goes on from there: it never changes
+        // under the writer's hand.
+        const shown = state.field(ghostField, false)?.text;
+        if (shown) ctx.prefix += `${shown} `;
         const abort = new AbortController();
         this.abort = abort;
-        try {
-          const text = await options.suggest(ctx, abort.signal);
+        const show = (text: string, partial: boolean) => {
           const now = this.view.state;
-          if (!text || abort.signal.aborted || now.doc !== state.doc || now.selection.main.head !== sel.head) return;
+          if (abort.signal.aborted || now.doc !== state.doc || now.selection.main.head !== sel.head) return;
           if (completionStatus(now) === "active") return;
-          this.view.dispatch({ effects: setGhost.of({ pos: sel.head, text }) });
+          const full = shown ? `${shown}${/^[,.;:)]/.test(text) ? "" : " "}${text}` : text;
+          this.view.dispatch({ effects: setGhost.of({ pos: sel.head, text: full, partial }) });
+        };
+        try {
+          const text = await options.suggest(ctx, abort.signal, (soFar) => show(soFar, true));
+          if (text) show(text, false);
         } catch {
           // A stopped or failed request just shows nothing.
         } finally {

@@ -3,12 +3,11 @@
 // every proposal is typeset once in memory to check it before it's offered.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
-import { applyProposal, fixable, missingFile, preambleInputs, type Proposal, type Verdict } from "./fix";
+import { applyProposal, fixable, isWholeDocument, lacksDocument, missingFile, preambleInputs, type Proposal, type Verdict } from "./fix";
 import { describeStep, modelStep, ruleStep, type FixJob } from "./engine";
 import { allowServer, pickModel, pickVisionModel, type Model } from "./models";
 import { findFigures, isFigureNote, type Figure } from "../browser/figures";
-import { uncommented } from "../browser/structure";
-import { GRAPHIC_EXTENSIONS, figureImage, pdfText } from "./images";
+import { drawingOf, imageOf } from "./figureFiles";
 
 export type FixPhase =
   | "starting"
@@ -36,9 +35,11 @@ export interface FixState {
   attempt: number;
   /** Something to know about the proposal, such as how it was made. */
   note: string;
+  /** A complete document in the project to compile in place of this file. */
+  other: string | null;
 }
 
-const BLANK: FixState = { phase: "starting", progress: null, progressText: "", modelName: "", downloadSize: "", proposal: null, verdict: null, message: "", attempt: 0, note: "" };
+const BLANK: FixState = { phase: "starting", progress: null, progressText: "", modelName: "", downloadSize: "", proposal: null, verdict: null, message: "", attempt: 0, note: "", other: null };
 
 export const fixKey = (d: Diagnostic) => `${d.file ?? ""}:${d.line ?? ""}:${d.message}`;
 
@@ -122,6 +123,9 @@ class Assistant {
       onPhase: (phase, attempt) => this.set(key, { phase, attempt }),
     };
 
+    // Only a piece of a document: another file may be the one to compile.
+    if (lacksDocument(d, texts[main])) this.set(key, { other: await this.otherDocument(main) });
+
     // 1. Errors with a sure answer, such as a missing package, need no model.
     const rule = await ruleStep(job);
     if (rule) return this.set(key, { phase: "done", proposal: rule.proposal, verdict: rule.verdict, modelName: "Built-in rule" });
@@ -142,6 +146,31 @@ class Assistant {
     else this.set(key, { phase: "failed", message: "The model didn't come up with a usable change. Try again, or pick a larger model in Settings." });
   }
 
+  /** Another file that's a document by itself: the one that brings `file` in, else the first by name (main.tex and the like). */
+  private async otherDocument(file: string): Promise<string | null> {
+    const usual = ["main.tex", "thesis.tex", "paper.tex", "report.tex"];
+    const rank = (p: string) => (usual.indexOf(p) + usual.length + 1) % (usual.length + 1);
+    const paths = app.filePaths().filter((p) => p.endsWith(".tex") && p !== file).sort((a, b) => rank(a) - rank(b)).slice(0, 60);
+    const whole: string[] = [];
+    const name = file.replace(/\.tex$/, "");
+    for (const path of paths) {
+      const text = await app.textOf(path).catch(() => "");
+      if (!isWholeDocument(text)) continue;
+      if ([...text.matchAll(/\\(?:input|include|subfile)\s*\{([^}]*)\}/g)].some((m) => normalize(m[1].trim()).replace(/\.tex$/, "") === name)) return path;
+      whole.push(path);
+    }
+    return whole[0] ?? null;
+  }
+
+  /** Compile the complete document instead of the file that isn't one. */
+  async compileOther(d: Diagnostic) {
+    const other = this.stateOf(d)?.other;
+    if (!other) return;
+    this.dismiss(d);
+    app.setMainFile(other);
+    await app.compile();
+  }
+
   /** Draft a description for the figure a note is about, from its image or its TikZ code. */
   private async describe(key: string, d: Diagnostic, main: string, { download, seeImage }: { download: boolean; seeImage: boolean }, signal: AbortSignal) {
     if (!d.file || !d.line) return;
@@ -154,8 +183,8 @@ class Assistant {
     const figure = findFigures(texts[d.file]).find((f) => f.begin === d.line);
     if (!figure) return this.set(key, { phase: "failed", message: "This figure has changed since the last compile. Compile again, then try." });
 
-    const { image, unreadable, words } = await this.imageOf(figure, main, texts[main], files);
-    const drawing = image ? null : await this.drawingOf(figure, main, files);
+    const { image, unreadable, words } = await imageOf(figure, main, texts[main], files);
+    const drawing = image ? null : await drawingOf(figure, main, files);
     if (!image && !drawing) {
       const message = unreadable
         ? `The model can't look at ${unreadable}: only PDF, PNG, JPEG and SVG images can be shown to it.`
@@ -212,42 +241,6 @@ class Assistant {
     }
     if (found) this.set(key, { phase: "done", proposal: found.proposal, verdict: found.verdict });
     else this.set(key, { phase: "failed", message: `The model didn't write a usable description${problem ? `: ${problem.replace(/\. [A-Z].*$/, "")}` : ""}. Try again, or pick another model in Settings.` });
-  }
-
-  /** The figure's first image the browser can draw, found as TeX would (also via \graphicspath). */
-  private async imageOf(figure: Figure, main: string, mainText: string, files: string[]): Promise<{ image: Blob | null; unreadable: string | null; words: string | null }> {
-    const known = new Set(files);
-    const base = main.includes("/") ? main.slice(0, main.lastIndexOf("/") + 1) : "";
-    const preamble = mainText.split("\n").map(uncommented).join("\n");
-    const dirs = ["", ...[...(/\\graphicspath\s*\{((?:\s*\{[^}]*\})*)\s*\}/.exec(preamble)?.[1] ?? "").matchAll(/\{([^}]*)\}/g)].map((m) => m[1])];
-    let unreadable: string | null = null;
-    for (const g of figure.graphics) {
-      const hasExt = /\.[A-Za-z0-9]+$/.test(g.path);
-      const names = hasExt ? [g.path] : GRAPHIC_EXTENSIONS.map((e) => g.path + e);
-      const path = dirs.flatMap((dir) => names.map((n) => normalize(base + dir + n))).find((p) => known.has(p));
-      if (!path) continue;
-      const bytes = await api.readBinary(path);
-      const image = await figureImage(path, bytes).catch(() => null);
-      // A PDF figure's printed words help any model, and let one that can't see describe it.
-      const words = path.toLowerCase().endsWith(".pdf") ? (await pdfText(bytes).catch(() => "")) || null : null;
-      if (image) return { image, unreadable: null, words: words && words.split(/\s+/).length >= 3 ? words : null };
-      unreadable ??= path;
-    }
-    return { image: null, unreadable, words: null };
-  }
-
-  /** The TikZ code that draws the figure: in it, or in a file it \input's. */
-  private async drawingOf(figure: Figure, main: string, files: string[]): Promise<string | null> {
-    if (figure.tikz) return figure.tikz;
-    const known = new Set(files);
-    const base = main.includes("/") ? main.slice(0, main.lastIndexOf("/") + 1) : "";
-    for (const input of figure.inputs) {
-      const path = [input, `${input}.tex`].map((p) => normalize(base + p)).find((p) => known.has(p));
-      if (!path) continue;
-      const text = await app.textOf(path).catch(() => "");
-      if (/\\begin\s*\{tikzpicture\}|\\draw\b|\\node\b/.test(text)) return text;
-    }
-    return null;
   }
 
   /** Get the model ready, or record what the user has to do first. True when it can be used. */

@@ -20,6 +20,10 @@ if (missing.length) {
 for (const f of [...FILES, EXTRA_PACK]) cpSync(`vendor/busytex/${f}`, `${out}/busytex/${f}`);
 cpSync("vendor-notices/BUSYTEX-LICENSE.txt", `${out}/busytex/LICENSE.txt`);
 
+if (process.argv.includes("--no-zip")) {
+  console.log(`Built ${out}/ with the test page (version ${version}); the .zip is unchanged`);
+  process.exit(0);
+}
 try {
   execFileSync("zip", ["-qr", "../TypeToTeX-Extension.zip", "."], { cwd: out });
   console.log(`Built ${out}/ and TypeToTeX-Extension.zip (version ${version})`);

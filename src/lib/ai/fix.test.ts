@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Diagnostic } from "../api";
-import { addPackage, adviceFor, braceFix, missingTikzLibrary, tikzLibraryFix, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
+import { addPackage, adviceFor, braceFix, documentFix, isWholeDocument, missingTikzLibrary, tikzLibraryFix, applyProposal, excerpt, fixable, focusLine, isLoaded, judge, lineShift, loadedPackages, missingPackage, fileCandidates, missingFile, missingFileFix, parseReply, preambleInputs, proposalFromReply, structureExcerpt, structureFix, proposalsFromReply, ruleFix, userPrompt } from "./fix";
 import { localOrigin } from "./models";
 
 const err = (message: string, line: number | null = 7, file: string | null = "main.tex"): Diagnostic => ({ severity: "error", file, line, message });
@@ -385,5 +385,34 @@ describe("tikzLibraryFix", () => {
     const withLibs = "\\documentclass{article}\n\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta, calc}\n\\begin{document}\n\\end{document}";
     expect(tikzLibraryFix(err("Unknown operator `o' or `of'"), "main.tex", withLibs)).toMatchObject({ start: 4, end: 3 });
     expect(tikzLibraryFix(err("Unknown operator `o' or `of'"), "main.tex", withLibs.replace("calc", "calc,positioning"))).toBeNull();
+  });
+});
+
+describe("text outside the document", () => {
+  const MESSAGE = "Missing \\begin{document}.";
+  const go = (source: string, line: number, file = "main.tex", others: Record<string, string> = {}) => {
+    const texts = { "main.tex": source, ...others };
+    const p = documentFix(err(MESSAGE, line, file), "main.tex", texts);
+    return p && applyProposal(p, "main.tex", texts)!["main.tex"];
+  };
+  it("makes a document of a file with only text", () => {
+    expect(go("This is new. We have developed this", 1)).toBe("\\documentclass{article}\n\\begin{document}\nThis is new. We have developed this\n\\end{document}\n");
+    expect(go("\\usepackage{xcolor}\n\\chapter{A}\n\\includegraphics{x}\n\n", 2)).toBe("\\documentclass{report}\n\\usepackage{xcolor}\n\\usepackage{graphicx}\n\\begin{document}\n\\chapter{A}\n\\includegraphics{x}\n\\end{document}\n");
+  });
+  it("adds a \\begin{document} that's missing", () => {
+    expect(go("\\documentclass{article}\n% \\begin{document}\nHello.\n\\end{document}", 3)).toBe("\\documentclass{article}\n% \\begin{document}\n\\begin{document}\nHello.\n\\end{document}\n".trimEnd());
+  });
+  it("moves text or an \\input out of the preamble", () => {
+    expect(go("\\documentclass{article}\nOne\ntwo.\n\\title{T}\n\\begin{document}\nHi.\n\\end{document}", 2)).toBe("\\documentclass{article}\n\\title{T}\n\\begin{document}\nOne\ntwo.\nHi.\n\\end{document}");
+    const main = "\\documentclass{article}\n\\input{part/a}\n\\begin{document}\n\\end{document}";
+    expect(go(main, 1, "part/a.tex", { "part/a.tex": "Text." })).toBe("\\documentclass{article}\n\\begin{document}\n\\input{part/a}\n\\end{document}");
+    expect(go(main, 1, "part/a.tex", { "part/a.tex": "x\\usepackage{tikz}" })).toBeNull();
+  });
+  it("puts back a lost backslash", () => {
+    expect(go("\\documentclass{article}\nusepackage{tikz}\n\\begin{document}\n\\end{document}", 2)).toContain("\n\\usepackage{tikz}\n");
+  });
+  it("tells whole documents from parts", () => {
+    expect(isWholeDocument(doc)).toBe(true);
+    expect(isWholeDocument("% \\documentclass{article}\n\\begin{document}")).toBe(false);
   });
 });

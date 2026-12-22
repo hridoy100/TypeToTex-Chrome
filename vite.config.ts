@@ -45,11 +45,12 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 2000,
     // The editor, and the panel shown on top of Overleaf projects. The eval
     // build (npm run eval) adds pages for measuring AI Fix and for trying the
-    // app with a test folder; they never go into the extension.
+    // app with a test folder; they never go into the zip.
     rollupOptions: {
       input: mode === "eval"
-        ? { main: "index.html", overleaf: "overleaf.html", "ai-eval": "ai-eval.html", "app-test": "app-test.html" }
-        : { main: "index.html", overleaf: "overleaf.html" },
+        ? { main: "index.html", overleaf: "overleaf.html", "ai-eval": "ai-eval.html", "app-test": "app-test.html", "vision-eval": "vision-eval.html", "ask-eval": "ask-eval.html" }
+        // npm run build:measure: the extension with the test page, to measure the models it has downloaded.
+        : { main: "index.html", overleaf: "overleaf.html", ...(mode === "measure" && { "vision-eval": "vision-eval.html", "ask-eval": "ask-eval.html" }) },
     },
   },
   worker: { format: "iife" },

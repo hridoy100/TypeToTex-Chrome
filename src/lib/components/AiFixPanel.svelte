@@ -75,11 +75,14 @@
         <div class="where">{p.file}, line {p.start}{p.original.length > 1 ? `–${p.end}` : ""}</div>
         {#each p.original as l, i (i)}<div class="del"><span class="n">{p.start + i}</span>{l || " "}</div>{/each}
         {#each p.replacement as l, i (i)}<div class="add"><span class="n">+</span>{l || " "}</div>{/each}
+        {#if p.append?.length}<div class="where">{p.file}, at the end</div>{#each p.append as l, i (i)}<div class="add"><span class="n">+</span>{l}</div>{/each}{/if}
       {/if}
     </div>
+    {#if s.other}<p class="why">Or is {p.file} part of a larger document? {s.other} is a complete one.</p>{/if}
     <div class="actions">
       <button class="btn primary" onclick={() => assistant.apply(d)}>{v.kind === "fixed" ? "Apply" : "Apply anyway"}</button>
-      <button class="btn" onclick={() => assistant.fix(d)}>Try again</button>
+      {#if s.other}<button class="btn" onclick={() => assistant.compileOther(d)}>Compile {s.other} instead</button>{/if}
+      {#if p.source !== "rule"}<button class="btn" onclick={() => assistant.fix(d)}>Try again</button>{/if}
       {#if describing && s.note}<button class="btn" onclick={() => assistant.fix(d, false, true)}>Look at the image instead</button>{/if}
       <button class="btn" onclick={() => assistant.dismiss(d)}>Dismiss</button>
       <span class="spacer"></span>

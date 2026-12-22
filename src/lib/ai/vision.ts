@@ -1,5 +1,5 @@
 // Vision models run in the browser with Transformers.js (ONNX Runtime on WebGPU), for
-// describing image figures. Downloaded once from Hugging Face, after the user agrees, and
+// describing figures and copying tables and formulas from pictures. Downloaded once from Hugging Face, after the user agrees, and
 // kept in the extension's private file system (models/), from where Settings can delete them.
 // (Cache Storage, Transformers.js's own choice, fails to store files of a gigabyte or more.)
 //
@@ -16,6 +16,8 @@ export interface VisionModelInfo {
   dtype: Record<string, string>;
   /** Longest side, in pixels, of the image the model is shown. */
   maxSide: number;
+  /** The same for copying what's printed, where small digits matter. */
+  copySide: number;
   /** Both sides of the image must be a multiple of this many pixels. */
   multiple?: number;
   /** Its largest file, the last to arrive: when it's stored, the model is downloaded. */
@@ -35,6 +37,7 @@ export const VISION_MODELS: readonly VisionModelInfo[] = [
     dtype: { embed_tokens: "q4f16", vision_encoder: "q4f16", decoder_model_merged: "q4f16" },
     weights: "onnx/decoder_model_merged_q4f16.onnx_data",
     maxSide: 768,
+    copySide: 1120,
     // Its 14-pixel patches are merged in twos; Transformers.js rounds the size it expects to
     // this but doesn't resize the pixels to match, so the image is sized here.
     multiple: 28,
@@ -148,6 +151,7 @@ function load(info: VisionModelInfo, progress: (fraction: number | null, text?: 
             progress_callback: onProgress as never,
           }),
         ]);
+        mendPositions(model as unknown as Positions);
         return { id: info.id, processor, model };
       })(),
     };
@@ -193,21 +197,60 @@ export async function deleteVisionModel(id: string) {
   if (typeof caches !== "undefined") await caches.delete(OLD_CACHE).catch(() => false);
 }
 
-/** An image shrunk so its longer side is at most `side` pixels, and each a multiple of `multiple`. */
-async function shrink(image: Blob, side: number, multiple = 1): Promise<Blob> {
+/**
+ * An image shrunk so its longer side is at most `side` pixels, and each a multiple of
+ * `multiple`. A smaller one may be enlarged up to `grow` times, so small print is readable.
+ */
+async function sized(image: Blob, side: number, multiple = 1, grow = 1): Promise<Blob> {
   const bitmap = await createImageBitmap(image);
   try {
-    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(grow, side / Math.max(bitmap.width, bitmap.height));
     const fit = (n: number) => Math.max(multiple, Math.round((n * scale) / multiple) * multiple);
     const width = fit(bitmap.width);
     const height = fit(bitmap.height);
     if (width === bitmap.width && height === bitmap.height) return image;
     const canvas = new OffscreenCanvas(width, height);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     return canvas.convertToBlob({ type: "image/png" });
   } finally {
     bitmap.close();
   }
+}
+
+/** One request at a time: the model can't answer two at once. */
+let line: Promise<unknown> = Promise.resolve();
+function inLine<T>(work: () => Promise<T>): Promise<T> {
+  const turn = line.then(work);
+  line = turn.catch(() => {});
+  return turn;
+}
+
+type Tensor = import("@huggingface/transformers").Tensor;
+type Positions = { _get_text_only_rope_index?: (ids: Tensor, mask?: Tensor) => [Tensor, Tensor] };
+
+/**
+ * Without a picture, Transformers.js 4.3.2 puts every word after an answer's first at the wrong
+ * place: it adds the prompt's length to the offset where it should take it off, so answers
+ * broke off after a word. This works the offset out from the positions instead, which stays
+ * right if the library is corrected.
+ */
+export function mendPositions(model: Positions) {
+  const original = model._get_text_only_rope_index;
+  if (!original) return;
+  model._get_text_only_rope_index = function (ids, mask) {
+    const [positions, offsets] = original.call(this, ids, mask);
+    const [, batch, length] = positions.dims;
+    const at = positions.data as BigInt64Array;
+    const right = offsets.data as BigInt64Array;
+    for (let b = 0; b < batch; b++) {
+      let last = 0n;
+      for (let i = b * length; i < (b + 1) * length; i++) if (at[i] > last) last = at[i];
+      right[b] = last + 1n - BigInt(length);
+    }
+    return [positions, offsets];
+  };
 }
 
 export function browserVisionModel(id: string): Model {
@@ -225,29 +268,42 @@ export function browserVisionModel(id: string): Model {
     async prepare(progress) {
       await load(info, progress);
     },
-    async chat({ system, user, images, temperature = 0.2, signal }: ChatRequest) {
+    chat: ({ system, user, history = [], images, temperature = 0.2, maxTokens = 220, exact = false, onText, signal }: ChatRequest) => inLine(async () => {
+      if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
       const t = await transformers();
       const { processor, model } = await load(info, () => {});
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
-      const pictures = await Promise.all((images ?? []).map(async (b) => (await t.RawImage.fromBlob(await shrink(b, info.maxSide, info.multiple))).rgb()));
+      const pictures = await Promise.all((images ?? []).map(async (b) => (await t.RawImage.fromBlob(await sized(b, exact ? info.copySide : info.maxSide, info.multiple, exact ? 2 : 1))).rgb()));
       // A system message isn't taken reliably: it goes in front of the request.
-      const messages = [{ role: "user", content: [...pictures.map(() => ({ type: "image" })), { type: "text", text: system ? `${system}\n\n${user}` : user }] }];
+      const first = (text: string) => (system ? `${system}\n\n${text}` : text);
+      const messages = [
+        ...history.map((m, i) => ({ role: m.role, content: [{ type: "text", text: i ? m.content : first(m.content) }] })),
+        { role: "user", content: [...pictures.map(() => ({ type: "image" })), { type: "text", text: history.length ? user : first(user) }] },
+      ];
       const prompt = processor.apply_chat_template(messages as never, { add_generation_prompt: true }) as string;
       const inputs = await processor(prompt, pictures.length ? pictures : null);
-      // Generation can't be interrupted part-way; a stop is honoured when it returns.
+      const stopper = new t.InterruptableStoppingCriteria();
+      const stop = () => stopper.interrupt();
+      signal?.addEventListener("abort", stop);
+      let soFar = "";
+      const streamer = onText && processor.tokenizer
+        ? new t.TextStreamer(processor.tokenizer, { skip_prompt: true, skip_special_tokens: true, callback_function: (piece) => onText((soFar += piece)) })
+        : null;
       const output = (await model.generate({
         ...inputs,
-        max_new_tokens: 220,
+        max_new_tokens: maxTokens,
+        stopping_criteria: stopper,
+        ...(streamer ? { streamer } : {}),
         do_sample: temperature > 0.25,
         temperature: Math.max(temperature, 0.01),
-        repetition_penalty: 1.15,
-        // Small models fall into saying the same thing again and again.
-        no_repeat_ngram_size: 4,
-      } as never)) as import("@huggingface/transformers").Tensor;
+        // Small models fall into saying the same thing again and again, but a copy has to be
+        // free to: a table says "</td><td>" in every cell.
+        ...(exact ? {} : { repetition_penalty: 1.15, no_repeat_ngram_size: 4 }),
+      } as never).finally(() => signal?.removeEventListener("abort", stop))) as import("@huggingface/transformers").Tensor;
       if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
       const prompted = (inputs.input_ids as import("@huggingface/transformers").Tensor).dims.at(-1)!;
       const fresh = output.slice(null, [prompted, output.dims.at(-1)!]);
       return processor.batch_decode(fresh as never, { skip_special_tokens: true })[0] ?? "";
-    },
+    }),
   };
 }

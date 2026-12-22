@@ -40,6 +40,7 @@
     outline: "M2.5 3.5h1 M6 3.5h7.5 M4.5 8h1 M8 8h5.5 M4.5 12.5h1 M8 12.5h5.5",
     copy: "M5.5 5.5h7.5v8H5.5z M3 10.5V2.5h7.5",
     "panel-left": "M2.5 3h11v10h-11z M6 3v10",
+    chat: "M2.5 3h11v8H7.5L4.5 13.5V11h-2z M5 6h6 M5 8.2h4",
     sparkle: "M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z",
   };
   // Filled shapes, drawn with fill instead of a stroke.

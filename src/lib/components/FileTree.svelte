@@ -5,6 +5,8 @@
   import type { Entry } from "../api";
   import { confirmAction, droppedUploads, hasBackend, pickUploads } from "../api";
   import { app } from "../store.svelte";
+  import { converter } from "../pictures/converter.svelte";
+  import { isImage } from "../pictures/references";
   import { dirname, isWithin, joinPath, validName } from "../paths";
 
   const expanded = new SvelteSet<string>();
@@ -221,6 +223,9 @@
       <hr />
       {#if !entry.isDir && entry.name.endsWith(".tex") && app.mainFile !== entry.path}
         <button onclick={() => { app.setMainFile(entry.path); menu = null; }}><Icon name="play" /> Set as main document</button>
+      {/if}
+      {#if !entry.isDir && isImage(entry.path)}
+        <button onclick={() => { converter.open(entry.path); menu = null; }}><Icon name="page" /> Convert to PDF…</button>
       {/if}
       <button onclick={() => { renaming = entry.path; menu = null; }}><Icon name="edit" /> Rename</button>
       <button class="danger" onclick={() => remove(entry)}><Icon name="trash" /> Delete</button>

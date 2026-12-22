@@ -119,6 +119,9 @@ npm run build    # writes dist-extension/ and TypeToTeX-Extension.zip
 - `/ai-eval.html` runs AI Fix on the broken documents in `src/eval/cases.ts` with the real TeX engine and shows what was fixed. Pick the model in the address: `?provider=webllm&model=Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC`, `?provider=server&url=http://localhost:1234/v1&name=qwen2.5-coder-7b-instruct` (the server must allow cross-origin requests, as `lms server start --cors` does) or `?provider=chrome`; add `&run` to start at once.
 - `/app-test.html` is the whole app with a project folder kept in the browser's private storage, for browsers with no folder picker. `?reset` starts again from a sample document with errors.
 
+- `/vision-eval.html` measures how well a vision model copies tables and formulas, corrects grammar and continues sentences. Every picture is typeset from a known answer, so tables are scored cell by cell and formulas by comparing the typeset copy with the picture. `?check` tests the scoring itself. To measure the model the extension has downloaded, run `npm run build:measure`, reload the extension and open `vision-eval.html` at its address.
+- `/ask-eval.html` measures answers about projects and figures: whether they're right, link to the right place, and admit when there's no answer. `&steps=1` has the model copy a chart into a table first. `&only=hard` asks 67 questions about ten harder charts, drawn as papers draw them, and `&only=papers` asks 117 questions about 20 figures from published papers (their pictures aren't in the repository; `src/eval/paper-figures/CREDITS.md` says where to get them). It takes the same settings in the address, and `npm run build:measure` adds it to the extension too.
+
 ## AI Fix
 
 AI Fix suggests a change for a compile error, and checks it before showing it to you:
@@ -133,10 +136,11 @@ Some mistakes TeX notices far from where they are. Without its `\end{figure}`, a
 
 - **Environments:** it follows the `\begin`/`\end` pairs and lists first the one that's never closed (or closed without being opened), at its own line. TeX's later errors point back to it.
 - **Where the missing line goes:** decided from what the environment can hold. A figure holds lines such as `\centering`, `\caption` and `\label`; it ends before a blank line, comment, section or paragraph of text that follows. A list ends after its last `\item`. TeX's check confirms the choice, and if it fails, the model is shown the whole environment and asked where it ends.
+- **Text outside the document:** when a file has no `\documentclass`, AI Fix adds the lines that make it a document, or offers to compile the project's complete document instead. It also adds a missing `\begin{document}`, and moves text out of the preamble.
 - **Files:** for an image or `\input` file TeX can't find, AI Fix looks in the project for it: the same name in another folder (`fig/` rather than the top), another image extension, or a name a typo apart. It prefers folders the document already uses. If nothing fits, it says so rather than guessing a path.
 - **Misspellings:** a misspelled `\begin` or `\end` (`\beign{center}`) is left to the usual fix, which corrects the spelling.
 
-Choose the model in **Settings → AI assistant**. Your document stays on your computer with every option:
+Choose the model in **Settings → AI**. Your document stays on your computer with every option:
 
 | Option | What it uses | Notes |
 |---|---|---|
@@ -156,6 +160,58 @@ Measured with `npm run eval` (see [Build](#build)) on 35 small documents, each w
 
 The 1.5B model still misses some cases that need more than a one-line change: a whole new list around a stray `\item`, or a table row with an extra cell. When it can't find a change that compiles, AI Fix says so instead of offering a broken one. Without the rules (`&rules=off`), the 7B model fixes 6 of the 7 environment cases by itself, given the whole environment. Qwen2.5 Coder 3B and Chrome's built-in model haven't been measured yet.
 
+### Autocomplete
+
+**Words.** From the second letter, a list offers words: your project's own first (and those in your bibliography's titles), the ones that usually follow what you just wrote before others, then common academic words. When the word is complete, similar words are listed too: *show* gives *demonstrate*, *illustrate*. Tab takes the first, ↓ picks another; Enter just starts a new line. Ctrl+Space between words lists what often comes next. After a space, grey text finishes phrases that leave little doubt (*in contrast* → *to*), including ones you keep writing. None of this needs a model.
+
+**Sentences.** With an AI model, grey text shows how the sentence might go on when you pause after a space at the end of a line. It appears as it's written, and stops before any number, label or citation your text doesn't have. Tab accepts it, Ctrl+→ takes one word, Esc dismisses it, and Alt+\ asks at once. The button in the editor's corner says whether it's on; **Suggest whole sentences** there means no model is ready yet, and leads to **Settings → AI**, where you can get one. A model you've already downloaded is used before one that still has to be, and the model for pictures is used when it's the only one.
+
+### Improve writing
+
+Select some text and click **Improve writing**, or press Ctrl+Shift+G for the paragraph at the cursor. It can fix grammar, make the text clearer, or shorten it. Every change is marked in the text, and a click leaves it out. The model never sees citations, references, math or comments, and an answer that loses one of them, or changes a command or a number, is refused, and the dialog says why. Sure mistakes, such as a sentence starting with a small letter or a word typed twice, are corrected even then; the first word of a selection gets a capital only if a sentence starts there. Line breaks stay where they are.
+
+### Chat
+
+Open **Chat** from the bar on the left (Ctrl+Shift+E), or select text and click **Ask AI**. **About** says what goes with your question:
+
+- **Whatever fits the question** (the usual choice): your selection if there is one, the lines around the cursor when you ask about "here" or about LaTeX, a figure when you ask about one, and otherwise the whole project.
+- **The whole project:** every `.tex` and `.bib` file is searched for the places that fit, and the model answers from those alone. Small numbers in the answer link to the places it comes from. If none of them has the answer, it says so.
+- **Around the cursor**, **a figure**, or **Nothing of mine**.
+
+For tables, the app itself works out highest, lowest, order, differences and averages, since small models get these wrong. A number in an answer that isn't in those places is pointed out. If no model is ready, you still get the list of places.
+
+LaTeX in an answer can replace the selection you asked about or go in at the cursor; TeX tries it first, and if it causes a new error you decide whether to use it anyway. Only the last few messages are remembered, and the chat is gone when you close the project.
+
+**How right it is:** measured on 64 questions about three small projects made for testing, 8 of them with no answer in the project:
+
+| Model | Right answers | Made up an answer when there was none |
+|---|---|---|
+| Qwen2.5-VL 3B in the browser | 46 of 56 | 1 of 8 |
+| `qwen2.5-coder-7b-instruct` in LM Studio | 54 of 56 | 0 of 8 |
+
+The 3B model's usual mistake is to say the project doesn't say when it does. Wrong answers mostly come without a warning: the check finds numbers from nowhere, not true facts used wrongly. The Qwen2.5 Coder models for the browser haven't been measured. Check anything that matters.
+
+### Ask about a figure
+
+Made with blind and low-vision readers in mind. Choose a figure under **About**, or run **Ask about a figure** in the command palette (Ctrl+K), which picks the one at the cursor. Then ask: *What are the axes? Which line ends highest? Is there a dip?*
+
+- **What the model is given:** the picture, the words and numbers printed in it, its caption, what your text says about it, and the TikZ code if it's drawn with that. A picture needs a model that can see (below).
+- **Numbers read off the picture** are marked as approximate, to tell them from printed ones.
+- **With a screen reader:** you hear the whole answer once it's finished, with its source and any warning. Each question and answer has a heading to jump to, and everything works from the keyboard.
+
+On six simple charts drawn for testing, Qwen2.5-VL 3B got 27 of 28 questions right, about 16 seconds each, and made up an answer to 1 of 5 that the figure doesn't answer. Charts in real papers are harder and haven't been measured, so answers can be wrong.
+
+### From a picture
+
+Paste a screenshot into a `.tex` file, drop a picture there, or choose *Table or formula from a picture* in the command palette. Then say what's in it:
+
+- **Table** or **Formula:** the model for pictures copies it, TeX typesets the copy under your picture, and you can correct any cell or the formula before you insert it. Compare the numbers: TeX can tell that a copy compiles, not that it was read correctly.
+- **Insert the picture itself:** saves it in the project's figures folder and adds a `figure`.
+
+### Images as PDF
+
+**Convert images to PDF** in the command palette, or **Convert to PDF…** in an image's menu in the file list, gives PNG and JPG images a PDF beside them and points every `\includegraphics` at it, after a check with TeX. Nothing is lost: a JPG goes into the PDF byte for byte, a PNG keeps every pixel and its transparency, and the page is exactly the image, at the size TeX gives it. The originals stay. The pixels are the same, so it doesn't get sharper. **Save images as PDF too**, in Settings, does this for each image you upload or paste; it's off at first.
+
 ### Figure descriptions
 
 Readers who use a screen reader hear a figure's description, if it has one, in place of the picture. After each compile, the Problems list points out figures that have none. Their **Describe** button drafts one with the same model on your computer:
@@ -171,13 +227,13 @@ Readers who use a screen reader hear a figure's description, if it has one, in p
   | **Qwen2.5-VL 3B** in the browser (default) | about 2.6 GB | Reads labels, axes and charts well. Needs WebGPU and about 4 GB of free GPU memory. Run with [Transformers.js](https://github.com/huggingface/transformers.js). |
   | A vision model in LM Studio or Ollama | in your server | Such as `qwen2.5-vl-3b-instruct`, `gemma-3-4b-it` or `moondream`. Enter it under **Vision model name** in Settings; AI Fix keeps using your other model. |
 
-  Choose under **Model for image figures** in Settings → AI assistant. A browser model downloads only when you first describe an image, after you agree.
+  Choose under **Model for pictures** in Settings → AI. A browser model downloads only when you first describe an image, after you agree.
 
-Turn the notes off with **Point out figures without a description** in Settings → AI assistant.
+Turn the notes off with **Point out figures without a description** in Settings → AI.
 
 ### Deleting downloaded models
 
-**Settings → AI assistant → Downloaded models** lists each model downloaded into the extension, what it's for and how much space it takes, with a **Delete** button. A deleted model is downloaded again, after you agree, the next time it's needed. Chrome's built-in model belongs to Chrome, which manages it itself.
+**Settings → AI → Downloaded models** lists each model downloaded into the extension, what it's for and how much space it takes, with a **Delete** button. A deleted model is downloaded again, after you agree, the next time it's needed. Chrome's built-in model belongs to Chrome, which manages it itself.
 
 ## Improve table
 

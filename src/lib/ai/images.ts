@@ -6,8 +6,8 @@ const MAX = 1024;
 /** Extensions TeX tries, in order, for a graphic named without one. */
 export const GRAPHIC_EXTENSIONS = [".pdf", ".png", ".jpg", ".jpeg", ".svg"];
 
-async function toPng(source: CanvasImageSource, width: number, height: number): Promise<Blob> {
-  const scale = Math.min(1, MAX / Math.max(width, height));
+async function toPng(source: CanvasImageSource, width: number, height: number, max = MAX): Promise<Blob> {
+  const scale = Math.min(1, max / Math.max(width, height));
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
   const ctx = canvas.getContext("2d")!;
   // Transparent figures read as black on black for some models: put them on white.
@@ -89,15 +89,24 @@ export async function figureImage(path: string, bytes: Uint8Array): Promise<Blob
   }
 }
 
+/** A picture from the clipboard or a file, on white, as a PNG at most `max` pixels on a side. */
+export async function plainPicture(blob: Blob, max: number): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    return await toPng(bitmap, bitmap.width, bitmap.height, max);
+  } finally {
+    bitmap.close();
+  }
+}
+
 /** The printed part of a PDF's first page, cropped to its ink. `width` is its size on paper, in points. */
-export async function croppedPage(bytes: Uint8Array): Promise<{ image: Blob; width: number } | null> {
+export async function croppedPage(bytes: Uint8Array, scale = 2.5): Promise<{ image: Blob; width: number } | null> {
   const pdfjs = await import("pdfjs-dist");
   const { default: workerUrl } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const task = pdfjs.getDocument({ data: bytes.slice() });
   try {
     const page = await (await task.promise).getPage(1);
-    const scale = 2.5;
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(viewport.width);

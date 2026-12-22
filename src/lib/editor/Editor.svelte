@@ -1,7 +1,7 @@
 <script lang="ts">
   import { textChanges } from "./diff";
   import { onMount } from "svelte";
-  import { EditorState, EditorSelection, Compartment, StateEffect, StateField, type Extension } from "@codemirror/state";
+  import { Prec, EditorState, EditorSelection, Compartment, StateEffect, StateField, type Extension } from "@codemirror/state";
   import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
   import { activeLine } from "./activeLine";
   import { tableButtons } from "./tableButtons";
@@ -11,11 +11,17 @@
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
   import { bracketMatching, indentOnInput } from "@codemirror/language";
   import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+  import { isProse, wordCompletions, wordKeys } from "./wordHints";
+  import { WordIndex } from "../words/words";
   import { latexCompletions, openOnBrace } from "./completion";
   import { carrySearch, findAndReplace } from "./search";
   import { tidyPaste } from "./paste";
   import { ghostText } from "./ghost";
-  import { suggestText } from "../ai/suggest";
+  import { suggestions } from "../ai/suggestions.svelte";
+  import { pictureDrop } from "./pictureDrop";
+  import { pictures } from "../pictures/pictures.svelte";
+  import { chat } from "../chat/chat.svelte";
+  import { writing } from "../writing/writing.svelte";
   import { multipleCursors } from "./multicursor";
   import { searchKeymap, highlightSelectionMatches, getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
   import { insertionSound } from "./soundCues";
@@ -41,8 +47,24 @@
     provide: (f) => EditorView.decorations.from(f),
   });
 
+  // Word suggestions know the words of every document, and of the titles in the bibliography.
+  const wordIndex = new WordIndex();
+  $effect(() => {
+    const citations = app.index.citations;
+    if (!app.settings.wordHints) return;
+    const timer = setTimeout(async () => {
+      const files = app.filePaths().filter((f) => f.endsWith(".tex"));
+      wordIndex.keep(new Set([...files, "titles"]));
+      wordIndex.setFile("titles", citations.map((c) => (c.title ?? "").replace(/[{}]/g, "").replace(/\b[A-Z][a-z]+\b/g, (w) => w.toLowerCase())).join(". "));
+      for (const f of files) if (f !== shown) wordIndex.setFile(f, await app.textOf(f).catch(() => ""));
+      if (view && shown?.endsWith(".tex")) wordIndex.setFile(shown, view.state.doc.toString(), view.state.selection.main.head);
+    }, 600);
+    return () => clearTimeout(timer);
+  });
+
   let host: HTMLDivElement;
   let view: EditorView | undefined;
+  let learnTimer: ReturnType<typeof setTimeout> | undefined;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   // One EditorState per file keeps undo history and cursor when switching tabs.
   const states = new Map<string, EditorState>();
@@ -68,7 +90,8 @@
       findAndReplace,
       flashField,
       path.endsWith(".tex") ? tableButtons((line) => tables.open(path, line)) : [],
-      path.endsWith(".tex") ? blockButtons({ resize: () => resizer.open(path), move: () => mover.open(path) }) : [],
+      path.endsWith(".tex") ? blockButtons({ resize: () => resizer.open(path), move: () => mover.open(path), write: () => writing.open(path), ask: () => chat.open() }) : [],
+      wordKeys,
       autocompletion({
         override: [
           latexCompletions({
@@ -80,25 +103,31 @@
             packages: () => app.index.packages,
             sources: () => Object.entries(app.buffers).filter(([p]) => p !== path && p.endsWith(".tex")).map(([, b]) => b.text),
           }),
+          ...(path.endsWith(".tex") ? [wordCompletions(wordIndex, () => app.settings.wordHints)] : []),
         ],
         icons: false,
       }),
       openOnBrace,
       path.endsWith(".tex") ? tidyPaste({ enabled: () => app.settings.tidyPaste, onTidy: () => app.notify("Joined broken lines in the pasted text. Undo puts them back.") }) : [],
+      path.endsWith(".tex") ? pictureDrop((file) => { noteCursor(view!.state); void pictures.open(path, file); }) : [],
       ghostText({
         enabled: () => app.settings.ai.suggestions && app.settings.ai.provider !== "off",
-        suggest: (ctx, signal) => suggestText(ctx, signal, $state.snapshot(app.settings.ai)),
+        suggest: (ctx, signal, onText) => suggestions.ask(ctx, signal, onText),
+        hint: (state, pos) => (app.settings.wordHints && path.endsWith(".tex") && isProse(state, pos) ? wordIndex.ahead(state.sliceDoc(Math.max(0, pos - 200), pos)) : null),
       }),
       latex,
       paperTheme,
       paperHighlight,
       wrapping.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
       fontSize.of(EditorView.theme({ ".cm-scroller": { fontSize: `${app.settings.editorFontSize}px` } })),
+      // Ahead of the Mac's own Ctrl+Shift+E, which selects to the end of the line.
+      Prec.high(keymap.of(["Mod-Shift-e", "Ctrl-Shift-e"].map((key) => ({ key, run: () => (chat.open(), true) })))),
       keymap.of([
         { key: "Mod-s", run: () => (app.saveAndMaybeCompile(path), true), preventDefault: true },
         { key: "Mod-Enter", run: () => (app.compile(), true), preventDefault: true },
         { key: "Mod-Shift-Enter", run: () => (app.compile("draft"), true), preventDefault: true },
         { key: "Mod-Alt-j", run: () => (app.syncToPdf(path), true), preventDefault: true },
+        ...(path.endsWith(".tex") ? [{ key: "Mod-Shift-g", run: () => (void writing.open(path), true), preventDefault: true }] : []),
         ...completionKeymap,
         { key: "Mod-b", run: wrapSelection("\\textbf{", "}") },
         { key: "Mod-i", run: wrapSelection("\\textit{", "}") },
@@ -128,6 +157,10 @@
               if (query.valid) app.sound(query.getCursor(view.state).next().done ? "empty" : "match");
             }, 300);
           }
+        }
+        if (u.docChanged && path.endsWith(".tex")) {
+          clearTimeout(learnTimer);
+          learnTimer = setTimeout(() => view && shown === path && wordIndex.setFile(path, view.state.doc.toString(), view.state.selection.main.head), 1200);
         }
         if (u.docChanged) {
           app.edit(path, u.state.doc.toString());
