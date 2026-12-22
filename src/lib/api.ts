@@ -45,6 +45,8 @@ export interface Settings {
   theme: "system" | "light" | "white" | "dark";
   editorFontSize: number;
   wordWrap: boolean;
+  /** Join lines broken mid-sentence in pasted text. */
+  tidyPaste: boolean;
   compileOnSave: boolean;
   /** What the Compile button runs: full, fast, draft or part (current file only). */
   compileMode: "full" | "fast" | "draft" | "part";
@@ -107,6 +109,8 @@ export interface ProjectIndex {
   citations: Array<{ key: string; title: string | null }>;
   macros: Array<{ name: string; args: number; file: string }>;
   environments: string[];
+  /** Packages and classes loaded anywhere in the project. */
+  packages: string[];
 }
 
 export interface GitHubLink {
@@ -164,6 +168,8 @@ export const api = {
   compile: (mainFile: string, engine: Engine | null = null, mode = "full", file: string | null = null) => call<BuildOutcome>("compile", { mainFile, engine, mode, file }),
   /** Typeset once with files replaced in memory; nothing is written. Returns TeX's problems. */
   checkFix: (mainFile: string, engine: Engine | null, overrides: Record<string, string>) => call<Diagnostic[]>("check_fix", { mainFile, engine, overrides }),
+  /** Typeset a document made up in memory in place of the main one; nothing is written. */
+  typeset: (mainFile: string, engine: Engine | null, document: string) => call<{ pdf: Uint8Array | null; log: string }>("typeset", { mainFile, engine, document }),
   cleanBuild: () => call<void>("clean_build"),
   importFiles: (sources: string[], destDir: string) => call<string[]>("import_files", { sources, destDir }),
   cancelCompile: () => call<void>("cancel_compile"),

@@ -31,7 +31,9 @@ https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 - **AI Fix for compile errors.** Click **AI Fix** next to an error. A small language model running on your computer proposes a change, and TeX checks it with a quick build before you see it. You review the change and apply it; Undo takes it back. See [AI Fix](#ai-fix).
 - **Compile modes.** Full (every pass and the bibliography), Fast (one pass), Draft (one pass, images as boxes), or Current file only.
 - **pdfLaTeX or XeLaTeX,** per project or with a `% !TeX program = xelatex` line.
-- **Helpful editor.** Autocomplete for commands, environments, your `\newcommand` macros, `\ref` labels and `\cite` keys; outline; find and replace; command palette (Ctrl+K); 16 colour schemes.
+- **Helpful editor.** Autocomplete for commands, environments, your `\newcommand` macros, `\ref` labels and `\cite` keys; outline; find and replace (Ctrl+F) with a match count, whole words and regular expressions; command palette (Ctrl+K); 16 colour schemes (Settings › Themes).
+- **Figures, tables and parts of your text.** Resize what the cursor is in, or move it to its own file and `\input` it. See [Resize and move to a file](#resize-and-move-to-a-file) and [Improve table](#improve-table).
+- **Tidy pasting.** Text copied from a chat, a terminal or a PDF often has a line break wherever its window ended. Pasting joins those lines, and leaves blank lines, `\\`, lists, commands, comments, tables, code and one-sentence-per-line text alone. One Undo gives the text back as it was pasted; turn it off in Settings › General.
 - **Templates** for an article, a thesis and slides.
 - **Sounds, if you want them** (Settings › Sounds). Preview 16 keyboards, choose compile tones and enable individual cues for editing, search, LaTeX, PDF export and word milestones. The original 100-word chime stays selected unless you choose Sparkle. All sounds start off and share one volume slider.
 - Files changed outside the editor show up by themselves; drag files or folders onto the file tree to copy them in.
@@ -176,6 +178,35 @@ Turn the notes off with **Point out figures without a description** in Settings 
 ### Deleting downloaded models
 
 **Settings → AI assistant → Downloaded models** lists each model downloaded into the extension, what it's for and how much space it takes, with a **Delete** button. A deleted model is downloaded again, after you agree, the next time it's needed. Chrome's built-in model belongs to Chrome, which manages it itself.
+
+## Improve table
+
+Every table in the editor has a small **Improve table** button beside its `\begin{tabular}` (also in the command palette: *Improve the table at the cursor*). It works by fixed rules, not a language model, so it needs no download and works with AI turned off.
+
+- **Lines:** horizontal lines at the top, under the header and at the bottom (the `booktabs` style), under every row, or none; vertical lines between columns, around the table too, or none.
+- **Titles and cells:** center the titles or everything, or line numbers up: to the right, or at the decimal point (with `siunitx`) when they have different numbers of decimals.
+- **Spacing:** compact or roomy.
+- **Fit the page:** when the table sticks out of the text, it tries wrapping long text, less space between columns, slightly smaller text and, in two-column papers, spanning both columns. TeX typesets each one, and the first that fits is used.
+- **Number the rows** in a new first column, if they aren't numbered yet.
+- **Sort** by any column (each group between rules on its own), or **swap rows and columns**.
+- **Move, join or split:** pick cells in a small grid, move their row or column, join them across columns and rows, or split them again. Joining repeated text writes it once.
+
+Joined rows are written with `\multirow` when the document loads that package, and otherwise with plain LaTeX that needs none (the built-in TeX doesn't include `multirow`).
+
+You see the table before and after as TeX typesets it. A change is only offered when every word is still there and the whole document compiles without new errors; Undo takes it back.
+
+It handles `tabular`, `tabular*` and `tabularx`, not `longtable`. Tables with a comment in the middle of a row, or `\verb`, are left alone. Tables with joined rows can't be sorted until they're split.
+
+## Resize and move to a file
+
+With the cursor in a figure, table or drawing, two buttons appear beside its `\begin`; they also appear over a selection of several lines, and in the command palette.
+
+- **Resize** sets the width as a share of the column. An image gets a `width=`; anything else goes in a `\resizebox`, opened before it and closed after it, inside the figure so its caption keeps its size. Resizing again changes the width, and **Own size** takes the box off.
+- **Move to file** puts the part in a new `.tex` file, named after its label and in the kind of folder your project uses, and leaves `\input{…}` in its place. Or it adds the part to a file you have. A selection is widened to whole environments, so nothing is cut in half.
+
+Both compile the document with the change before you can apply it. Undo in the editor takes back the change there; a new file stays.
+
+Typing `\resizebox`, `\scalebox` or `\rotatebox` before a table, drawing or image puts the command around it. `\begin{minipage}` gives two side by side, with an image, caption and label each inside a figure.
 
 ## Limits
 

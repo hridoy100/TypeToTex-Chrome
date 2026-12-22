@@ -20,7 +20,7 @@ class AppStore {
   active = $state<string | null>(null);
   openPaths = $state<string[]>([]);
   buffers = $state<Record<string, Buffer>>({});
-  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: DEFAULT_AI });
+  settings = $state<Settings>({ recentProjects: [], theme: "white", editorFontSize: 14, wordWrap: true, tidyPaste: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: DEFAULT_AI });
   /** The document that gets compiled (the one with \documentclass). */
   mainFile = $state<string | null>(null);
   /** Engine chosen for this project; null follows % !TeX program, else pdfLaTeX. */
@@ -36,9 +36,11 @@ class AppStore {
   private revealSeq = 0;
   /** Where the PDF viewer should scroll and flash after a source-to-PDF jump. */
   pdfTarget = $state<(PdfSpot & { seq: number }) | null>(null);
-  index = $state.raw<ProjectIndex>({ labels: [], citations: [], macros: [], environments: [] });
+  index = $state.raw<ProjectIndex>({ labels: [], citations: [], macros: [], environments: [], packages: [] });
   /** The editor's cursor line, kept up to date for SyncTeX and the outline. */
   cursorLine = $state(1);
+  /** The editor's main selection, as offsets with \n line breaks. */
+  selection = $state.raw({ from: 0, to: 0 });
   private rebuildQueued = false;
   private queuedMode: CompileMode | undefined;
   /** Bumped when an open file is reloaded from disk, so the editor can show the new text. */
@@ -78,7 +80,7 @@ class AppStore {
     if (s) {
       const old = s as Settings & { quickCompile?: boolean };
       const compileMode = isCompileMode(s.compileMode) ? s.compileMode : old.quickCompile ? "draft" : "full";
-      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true,
+      this.settings = { ...s, compileMode, layout: isLayout(s.layout) ? s.layout : "side", split: clampSplit(s.split ?? 0.5), pdfDark: s.pdfDark ?? true, tidyPaste: s.tidyPaste ?? true,
         soundTyping: !!s.soundTyping, soundKeyboard: keyboardById(s.soundKeyboard ?? "").id, soundSuccess: !!s.soundSuccess, soundError: !!s.soundError, soundMilestones: !!s.soundMilestones,
         soundWordGoal: Number.isSafeInteger(s.soundWordGoal) && s.soundWordGoal > 0 ? s.soundWordGoal : 2000,
         soundEvents: loadSoundEvents(s.soundEvents, !!s.soundSuccess), soundTones: s.soundTones ?? {},

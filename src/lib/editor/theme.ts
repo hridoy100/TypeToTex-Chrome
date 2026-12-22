@@ -31,7 +31,6 @@ export const paperTheme = EditorView.theme({
   },
   ".cm-matchingBracket": { backgroundColor: selection, outline: `1px solid ${cursor}` },
   ".cm-panels": { backgroundColor: "var(--paper)", color: "var(--ink)", borderColor: "var(--rule)" },
-  ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, #facc15 35%, transparent)" },
   ".cm-tooltip": { backgroundColor: "var(--paper-raised)", color: "var(--ink)", border: "1px solid var(--rule)", borderRadius: "6px" },
 });
 

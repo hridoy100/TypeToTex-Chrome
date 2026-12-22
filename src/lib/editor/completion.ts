@@ -23,6 +23,8 @@ import {
   type OptionEntry,
 } from "./packageCompletion";
 
+import { blockAfter, blocksAt, boxed, minipages } from "../blocks/blocks";
+
 export type CompletionKind = "command" | "environment" | "label" | "citation" | "file" | "image" | "bib" | "package" | "class" | "tikz" | "axis";
 
 export interface Trigger {
@@ -175,9 +177,6 @@ const COMMANDS: Array<[string, string, string?]> = [
   ["multirow", "\\multirow{${2}}{${*}}{${text}}", "span table rows"],
   ["cline", "\\cline{${1-2}}"],
   ["cmidrule", "\\cmidrule(lr){${1-2}}"],
-  ["resizebox", "\\resizebox{${\\linewidth}}{${!}}{${}}"],
-  ["scalebox", "\\scalebox{${0.8}}{${}}"],
-  ["rotatebox", "\\rotatebox{${90}}{${}}"],
   ["listoffigures", "\\listoffigures"],
   ["listoftables", "\\listoftables"],
   // Math
@@ -331,7 +330,70 @@ const builtInCommands: Completion[] = [
   ...PLAIN.map((name) => ({ label: "\\" + name, type: "keyword" })),
   snippetCompletion("\\begin{${env}}\n\t${}\n\\end{${env}}", { label: "\\begin", detail: "environment", type: "function", boost: 1 }),
 ];
-const builtInNames = new Set(builtInCommands.map((c) => c.label));
+
+/** Box commands: [name, arguments before the contents, the part of them to select, description]. */
+const BOXES: Array<[string, string, string, string]> = [
+  ["resizebox", "{\\linewidth}{!}", "\\linewidth", "fit to a width"],
+  ["scalebox", "{0.8}", "0.8", "scale"],
+  ["rotatebox", "{90}", "90", "turn"],
+];
+
+/**
+ * A box command goes around the table, drawing or image that comes next, when there is one:
+ * the opening before it and the closing brace after it. Before a figure, around what's in it.
+ */
+const boxCommands: Completion[] = BOXES.map(([name, args, select, detail]) => ({
+  label: "\\" + name,
+  detail,
+  type: "function",
+  apply: (view, completion, from, to) => {
+    const source = view.state.doc.toString();
+    const target = blockAfter(source, from, to);
+    if (!target) {
+      const template = `\\${name}${args.replace(select, () => `\${${select}}`)}{\${}}`;
+      snippet(template)(view, completion, from, to);
+      return;
+    }
+    // The command moves next to what it's around, so a line it had to itself goes.
+    const line = view.state.doc.lineAt(from);
+    const alone = !line.text.slice(0, from - line.from).trim() && !line.text.slice(to - line.from).trim();
+    const gap = /^[ \t]*/.exec(source.slice(to))![0].length;
+    const cut = alone ? { from: line.from, to: Math.min(line.to + 1, target.from) } : { from, to: to + gap };
+    const text = boxed(source, target, `\\${name}${args}`);
+    const at = target.from - (cut.to - cut.from) + text.indexOf(select);
+    view.dispatch({
+      changes: [cut, { from: target.from, to: target.to, insert: text }],
+      selection: { anchor: at, head: at + select.length },
+      scrollIntoView: true,
+      userEvent: "input.complete",
+    });
+  },
+}));
+const builtInNames = new Set([...builtInCommands, ...boxCommands].map((c) => c.label));
+
+/** Only the ACM class defines it, so elsewhere it says so. */
+const ACM_DESCRIPTION: Completion = { ...commandCompletion("Description", "\\Description{${}}", "figure description (ACM class only)"), boost: -1 };
+
+/** minipage puts two side by side, as it's mostly used for; a second entry gives one. */
+function minipageCompletions(label: string, acm: boolean): Completion[] {
+  const entry = (count: 1 | 2): Completion => ({
+    label: count === 2 ? label : `${label} (one)`,
+    detail: count === 2 ? "two side by side" : "just one",
+    type: label.startsWith("\\") ? "function" : "type",
+    boost: count === 2 ? 1 : 0,
+    apply: (view, completion, from, to) => {
+      const source = view.state.doc.toString();
+      const start = label.startsWith("\\") ? from : source.lastIndexOf("\\begin", from);
+      // Take the closing brace, and the \end that the \begin completion had put in.
+      const rest = label.startsWith("\\") ? null : /^\}(?:\s*\\end\{[A-Za-z*]*\})?/.exec(source.slice(to));
+      const typed = source.slice(from, to);
+      const own = rest && (rest[0].length === 1 || rest[0].endsWith(`{${typed}}`)) ? rest[0].length : rest ? 1 : 0;
+      const around = blocksAt(source.slice(0, start) + source.slice(to + own), start).findLast((b) => /figure|table/.test(b.env));
+      snippet(minipages(around?.env ?? null, acm, count))(view, completion, start, to + own);
+    },
+  });
+  return [entry(2), entry(1)];
+}
 
 export interface ReferenceSource {
   labels: () => Array<{ key: string; file: string }>;
@@ -342,6 +404,8 @@ export interface ReferenceSource {
   files?: () => string[];
   /** The text of the project's other open files, to see which packages they load. */
   sources?: () => string[];
+  /** Packages and classes loaded anywhere in the project, open or not. */
+  packages?: () => string[];
 }
 
 // Commands from a package, shown once the document loads it.
@@ -427,12 +491,18 @@ export function latexCompletions(refs: ReferenceSource) {
     if (!trigger) return null;
     if (trigger.kind === "command" && !trigger.prefix && !ctx.explicit && !before.endsWith("\\")) return null;
     const from = line.from + trigger.from;
+    const packagesLoaded = () => new Set([...loadedPackages(sources()), ...(refs.packages?.() ?? [])]);
     const sources = () => [ctx.state.doc.toString(), ...(refs.sources?.() ?? [])];
 
     switch (trigger.kind) {
       case "command": {
-        const packages = [...loadedPackages(sources())].flatMap(commandsOf);
-        const options = [...macroCompletions(refs.macros?.() ?? []), ...packages, ...builtInCommands];
+        const loaded = packagesLoaded();
+        const packages = [...loaded].flatMap(commandsOf);
+        const options = [
+          ...macroCompletions(refs.macros?.() ?? []), ...packages, ...builtInCommands, ...boxCommands,
+          ...minipageCompletions("\\minipage", loaded.has("acmart")),
+          ...(loaded.has("acmart") ? [] : [ACM_DESCRIPTION]),
+        ];
         return { from, options: rankByUse(options, commandUsage(ctx.state.doc), "\\" + trigger.prefix), validFor: /^\\[A-Za-z(*[\\{|]*$/ };
       }
       case "tikz":
@@ -442,14 +512,17 @@ export function latexCompletions(refs: ReferenceSource) {
         return { from, options: list.map((o) => optionCompletion(o, loaded)), validFor: /^[^\[\],=]*$/ };
       }
       case "environment": {
-        const fromPackages = [...loadedPackages(sources())].flatMap((p) => PACKAGE_ENVIRONMENTS[p] ?? []).filter((e) => !ENVIRONMENTS.includes(e));
+        const loaded = packagesLoaded();
+        const begins = /\\begin\{[A-Za-z*]*$/.test(before);
+        const fromPackages = [...loaded].flatMap((p) => PACKAGE_ENVIRONMENTS[p] ?? []).filter((e) => !ENVIRONMENTS.includes(e));
         const own = (refs.environments?.() ?? []).filter((e) => !ENVIRONMENTS.includes(e) && !fromPackages.includes(e));
         return {
           from,
           options: [
             ...own.map((e) => ({ label: e, type: "type", detail: "yours", boost: 1 })),
             ...fromPackages.map((e) => ({ label: e, type: "type", boost: 1 })),
-            ...ENVIRONMENTS.map((e) => ({ label: e, type: "type" })),
+            ...(begins ? minipageCompletions("minipage", loaded.has("acmart")) : []),
+            ...ENVIRONMENTS.filter((e) => !begins || e !== "minipage").map((e) => ({ label: e, type: "type" })),
           ],
           validFor: /^[A-Za-z*]*$/,
         };

@@ -1,6 +1,7 @@
 // A quick scan of the project for \label keys, bibliography entries, and the
 // user's own commands and environments, used by autocomplete.
 import type { ProjectIndex } from "../api";
+import { loadedPackages } from "../editor/packageCompletion";
 
 type Label = ProjectIndex["labels"][number];
 type Citation = ProjectIndex["citations"][number];
@@ -8,7 +9,7 @@ type Macro = ProjectIndex["macros"][number];
 
 /** Build the index from the project's .tex and .bib files (path → text). */
 export function buildIndex(files: Array<{ path: string; text: string }>): ProjectIndex {
-  const index: ProjectIndex = { labels: [], citations: [], macros: [], environments: [] };
+  const index: ProjectIndex = { labels: [], citations: [], macros: [], environments: [], packages: [] };
   for (const { path, text } of files) {
     if (path.endsWith(".bib")) {
       index.citations.push(...bibEntries(text));
@@ -19,6 +20,7 @@ export function buildIndex(files: Array<{ path: string; text: string }>): Projec
       index.environments.push(...envs);
     }
   }
+  index.packages = [...loadedPackages(files.filter((f) => !f.path.endsWith(".bib")).map((f) => f.text))];
   index.macros.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   index.macros = index.macros.filter((m, i, all) => i === 0 || all[i - 1].name !== m.name);
   index.environments = [...new Set(index.environments)].sort();

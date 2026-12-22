@@ -51,7 +51,7 @@ function buildTree(prefix = ""): Entry[] {
   return out.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 }
 
-let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "white", editorFontSize: 14, wordWrap: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: { provider: "auto", model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", serverUrl: "http://localhost:11434/v1", serverModel: "qwen2.5-coder:7b" } };
+let settings = { recentProjects: ["/demo/thesis", "/demo/paper-draft"], theme: "white", editorFontSize: 14, wordWrap: true, tidyPaste: true, compileOnSave: true, compileMode: "full", editorTheme: "typetotex", layout: "side", split: 0.5, pdfDark: true, soundTyping: false, soundKeyboard: "clicky", soundSuccess: false, soundError: false, soundMilestones: false, soundWordGoal: 2000, soundVolume: 0.6, soundEvents: {}, soundTones: {}, ai: { provider: "auto", model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC", serverUrl: "http://localhost:11434/v1", serverModel: "qwen2.5-coder:7b" } };
 
 type Hook = (cmd: string, args: Record<string, any>, files: Map<string, string>) => Promise<unknown>;
 
@@ -140,12 +140,16 @@ export async function demoBackend<T>(cmd: string, a: Record<string, any>): Promi
       const brokenLine = source.split("\n").findIndex((l) => l.includes("\\nosuch")) + 1;
       return r(brokenLine > 0 ? [{ severity: "error", file: a.mainFile, line: brokenLine, message: "Undefined control sequence. (near \"\\nosuch\")" }] : []);
     }
+    case "typeset": {
+      const { default: url } = await import("./demo-assets/sample.pdf?url");
+      return r({ pdf: new Uint8Array(await (await fetch(url)).arrayBuffer()), log: "" });
+    }
     case "sync_to_pdf": return r({ page: 1, x: 140, y: a.file.includes("method") ? 342 : 258, width: 330, height: 14 });
     case "sync_to_source": return r({ file: a.y > 330 ? "chapters/method.tex" : "main.tex", line: a.y > 330 ? 2 : 12 });
     case "project_index": {
       const labels = [...files].flatMap(([file, text]) => [...text.matchAll(/\\label\{([^}]+)\}/g)].map((m) => ({ key: m[1], file, line: 1 })));
       const macros = [...files].flatMap(([file, text]) => [...text.matchAll(/\\newcommand\{?\\([A-Za-z]+)\}?(?:\[(\d)\])?/g)].map((m) => ({ name: m[1], args: Number(m[2] ?? 0), file })));
-      return r({ labels, citations: [{ key: "knuth1984", title: "The TeXbook" }], macros, environments: [] });
+      return r({ labels, citations: [{ key: "knuth1984", title: "The TeXbook" }], macros, environments: [], packages: [] });
     }
     case "import_files": throw "Dropping files works in the desktop app";
     case "cancel_compile": return r(undefined);

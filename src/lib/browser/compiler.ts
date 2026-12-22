@@ -115,11 +115,42 @@ export class Compiler {
         path in overrides ? { path, contents: overrides[path] } : { path, contents: new Uint8Array(await (await handle.getFile()).arrayBuffer()) },
       ),
     );
+    const known = new Set(handles.map((h) => h.path));
+    // Files the change would create.
+    for (const [path, contents] of Object.entries(overrides)) {
+      if (known.has(path)) continue;
+      known.add(path);
+      files.push({ path, contents });
+      const folders = path.split("/").slice(0, -1);
+      folders.forEach((_, i) => {
+        const dir = folders.slice(0, i + 1).join("/");
+        if (!dirs.includes(dir)) dirs.push(dir);
+      });
+    }
     const transfer = files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
     const result = await this.run({ engine, mode: "fast", stem, entry: mainFile, files, dirs, carry: carried.map((f) => ({ ...f })) }, transfer);
-    const known = new Set(handles.map((h) => h.path));
     const found = await placeErrors(localize(parseLog(result.log), result.projectDir, known), handles, mainFile, overrides);
     return [...hints(found), ...found];
+  }
+
+  /**
+   * Typeset `document` once in place of the main one, such as a single table with the
+   * project's preamble. Nothing is written, and references come from the last build.
+   */
+  async typeset(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, document: string): Promise<{ pdf: Uint8Array | null; log: string }> {
+    const asked = chosen ?? engineFromMagicComment(document) ?? "pdflatex";
+    const main = stemOf(mainFile);
+    const stem = `${main}-part`;
+    const carried = this.carry.get(root)?.get(main) ?? (await loadCarry(ws, main));
+    const { files: handles, dirs } = await ws.files();
+    const files: JobFile[] = await Promise.all(
+      handles.map(async ({ path, handle }) => ({ path, contents: new Uint8Array(await (await handle.getFile()).arrayBuffer()) })),
+    );
+    const transfer = files.map((f) => (f.contents as Uint8Array).buffer as ArrayBuffer);
+    files.push({ path: PART_ENTRY, contents: document });
+    const carry = carried.map((f) => ({ ...f, path: f.path === `${main}.aux` ? `${stem}.aux` : f.path }));
+    const { pdf, log } = await this.run({ engine: asked === "lualatex" ? "xelatex" : asked, mode: "fast", stem, entry: PART_ENTRY, files, dirs, carry }, transfer);
+    return { pdf, log };
   }
 
   async build(ws: Workspace, root: string, mainFile: string, chosen: Engine | null, requested: Mode, file: string | null): Promise<BuildOutcome> {

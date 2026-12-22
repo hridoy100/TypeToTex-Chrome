@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "white",
   editorFontSize: 14,
   wordWrap: true,
+  tidyPaste: true,
   compileOnSave: true,
   compileMode: "full",
   editorTheme: "typetotex",
@@ -204,6 +205,7 @@ async function dispatch(cmd: string, a: Args): Promise<unknown> {
 
     case "compile": return compiler.build(ws(), current!.root, a.mainFile, a.engine as Engine | null, (a.mode ?? "full") as BuildOutcome["mode"], a.file ?? null);
     case "check_fix": return compiler.check(ws(), current!.root, a.mainFile, a.engine as Engine | null, a.overrides);
+    case "typeset": return compiler.typeset(ws(), current!.root, a.mainFile, a.engine as Engine | null, a.document);
     case "cancel_compile": return compiler.cancel();
     case "clean_build": {
       compiler.forget(current!.root);

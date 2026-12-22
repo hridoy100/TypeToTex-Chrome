@@ -32,7 +32,7 @@
     aboutButton.focus({ preventScroll: true });
   }
 
-  const sections = ["General", "Sounds"] as const;
+  const sections = ["General", "Themes", "Sounds"] as const;
   let section = $state<(typeof sections)[number]>("General");
   // AI Fix asks for Settings to show its model, which is under General.
   $effect(() => {
@@ -142,31 +142,7 @@
   {/snippet}
 
   <div bind:this={generalPanel} role="tabpanel" id="settings-panel-General" aria-labelledby="settings-tab-General" hidden={section !== "General"}>
-    <h3>Appearance</h3>
-    <div class="row">
-      <span>Theme</span>
-      <div class="seg">
-        {#each [["system", "System"], ["white", "White"], ["light", "Paper"], ["dark", "Dark"]] as [value, label] (value)}
-          <button class:on={app.settings.theme === value} title={value === "light" ? "Warm off-white" : value === "system" ? "White or Dark, following your computer" : ""} onclick={() => app.updateSettings({ theme: value as "system" | "light" | "white" | "dark" })}>{label}</button>
-        {/each}
-      </div>
-    </div>
-    <div class="row">
-      <span>PDF in the dark theme<small>Dark pages are easier on the eyes; white shows the document as it will print.</small></span>
-      <div class="seg">
-        <button class:on={app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: true })}>Dark</button>
-        <button class:on={!app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: false })}>White</button>
-      </div>
-    </div>
-    <div class="themes">
-      <span class="label">Editor colours</span>
-      <div class="grid">
-        <ThemeSwatch id={TYPETOTEX_THEME} name="TypeToTeX" selected={app.settings.editorTheme === TYPETOTEX_THEME} onpick={() => app.updateSettings({ editorTheme: TYPETOTEX_THEME })} />
-        {#each editorThemes as t (t.id)}
-          <ThemeSwatch id={t.id} name={t.name} colors={t.colors} selected={app.settings.editorTheme === t.id} onpick={() => app.updateSettings({ editorTheme: t.id })} />
-        {/each}
-      </div>
-    </div>
+    <h3>Editor</h3>
     <div class="row">
       <span>Editor text size</span>
       <div class="stepper">
@@ -178,6 +154,10 @@
     <label class="row">
       <span>Wrap long lines</span>
       <input type="checkbox" checked={app.settings.wordWrap} onchange={(e) => app.updateSettings({ wordWrap: e.currentTarget.checked })} />
+    </label>
+    <label class="row">
+      <span>Join broken lines when pasting<small>For text copied from a chat, a terminal or a PDF. Paragraphs, lists, tables, code and line breaks you chose stay.</small></span>
+      <input type="checkbox" checked={app.settings.tidyPaste} onchange={(e) => app.updateSettings({ tidyPaste: e.currentTarget.checked })} />
     </label>
 
     <h3>Compiling</h3>
@@ -294,6 +274,34 @@
     </div>
   </div>
 
+  <div role="tabpanel" id="settings-panel-Themes" aria-labelledby="settings-tab-Themes" hidden={section !== "Themes"}>
+    <h3>App</h3>
+    <div class="row">
+      <span>Theme</span>
+      <div class="seg">
+        {#each [["system", "System"], ["white", "White"], ["light", "Paper"], ["dark", "Dark"]] as [value, label] (value)}
+          <button class:on={app.settings.theme === value} title={value === "light" ? "Warm off-white" : value === "system" ? "White or Dark, following your computer" : ""} onclick={() => app.updateSettings({ theme: value as "system" | "light" | "white" | "dark" })}>{label}</button>
+        {/each}
+      </div>
+    </div>
+    <div class="row">
+      <span>PDF in the dark theme<small>Dark pages are easier on the eyes; white shows the document as it will print.</small></span>
+      <div class="seg">
+        <button class:on={app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: true })}>Dark</button>
+        <button class:on={!app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: false })}>White</button>
+      </div>
+    </div>
+    <h3>Editor colours</h3>
+    <div class="themes">
+      <div class="grid">
+        <ThemeSwatch id={TYPETOTEX_THEME} name="TypeToTeX" selected={app.settings.editorTheme === TYPETOTEX_THEME} onpick={() => app.updateSettings({ editorTheme: TYPETOTEX_THEME })} />
+        {#each editorThemes as t (t.id)}
+          <ThemeSwatch id={t.id} name={t.name} colors={t.colors} selected={app.settings.editorTheme === t.id} onpick={() => app.updateSettings({ editorTheme: t.id })} />
+        {/each}
+      </div>
+    </div>
+  </div>
+
   <div role="tabpanel" id="settings-panel-Sounds" aria-labelledby="settings-tab-Sounds" hidden={section !== "Sounds"}>
     {#if section === "Sounds"}<SoundSettings />{/if}
   </div>
@@ -313,7 +321,6 @@
   .row .none { color: var(--ink-faint); font-size: 12px; }
   .row small { display: block; font-size: 11.5px; color: var(--ink-faint); max-width: 320px; }
   .themes { padding: 8px 0; border-top: 1px solid var(--rule); }
-  .label { color: var(--ink-soft); display: block; margin-bottom: 8px; }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .seg { display: flex; border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; }
   .seg button { padding: 4px 12px; }

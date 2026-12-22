@@ -88,3 +88,43 @@ export async function figureImage(path: string, bytes: Uint8Array): Promise<Blob
     bitmap.close();
   }
 }
+
+/** The printed part of a PDF's first page, cropped to its ink. `width` is its size on paper, in points. */
+export async function croppedPage(bytes: Uint8Array): Promise<{ image: Blob; width: number } | null> {
+  const pdfjs = await import("pdfjs-dist");
+  const { default: workerUrl } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  const task = pdfjs.getDocument({ data: bytes.slice() });
+  try {
+    const page = await (await task.promise).getPage(1);
+    const scale = 2.5;
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, viewport, background: "#ffffff" }).promise;
+    const { width, height } = canvas;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+    let left = width, right = -1, top = height, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (data[i] > 245 && data[i + 1] > 245 && data[i + 2] > 245) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        bottom = y;
+      }
+    }
+    if (right < 0) return null;
+    const pad = 10;
+    const out = new OffscreenCanvas(right - left + 1 + 2 * pad, bottom - top + 1 + 2 * pad);
+    const ctx = out.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(canvas, pad - left, pad - top);
+    return { image: await out.convertToBlob({ type: "image/png" }), width: out.width / scale };
+  } finally {
+    await task.destroy();
+  }
+}

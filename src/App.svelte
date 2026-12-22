@@ -12,6 +12,10 @@
   import TexSetup from "./lib/components/TexSetup.svelte";
   import NewProject from "./lib/components/NewProject.svelte";
   import SettingsSheet from "./lib/components/SettingsSheet.svelte";
+  import TableSheet from "./lib/components/TableSheet.svelte";
+  import BlockSheets from "./lib/components/BlockSheets.svelte";
+  import { mover, resizer } from "./lib/blocks/blocks.svelte";
+  import { tables } from "./lib/tables/tables.svelte";
   import Editor from "./lib/editor/Editor.svelte";
   import FileViewer from "./lib/components/FileViewer.svelte";
   import { viewKind } from "./lib/paths";
@@ -97,6 +101,12 @@
         { id: "smaller", title: "Smaller editor text", run: () => app.updateSettings({ editorFontSize: Math.max(10, app.settings.editorFontSize - 1) }) },
         { id: "close", title: "Close project", run: () => app.closeProject() },
       );
+      if (app.active?.endsWith(".tex")) {
+        const path = app.active;
+        list.push({ id: "table", title: "Improve the table at the cursor", run: () => tables.open(path, app.cursorLine) });
+        list.push({ id: "resize", title: "Resize the figure, table or selection", run: () => resizer.open(path) });
+        list.push({ id: "move-part", title: "Move the figure, table or selection to another file", run: () => mover.open(path) });
+      }
       if (app.active?.endsWith(".tex") && app.active !== app.mainFile) {
         const path = app.active;
         list.push({ id: "main", title: `Set ${path} as the main document`, run: () => app.setMainFile(path) });
@@ -306,6 +316,8 @@
 <TexSetup bind:open={texSetupOpen} />
 <NewProject bind:open={newProjectOpen} />
 <SettingsSheet bind:open={settingsOpen} />
+<TableSheet />
+<BlockSheets />
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }

@@ -4,10 +4,16 @@
   import { EditorState, EditorSelection, Compartment, StateEffect, StateField, type Extension } from "@codemirror/state";
   import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLineGutter, drawSelection } from "@codemirror/view";
   import { activeLine } from "./activeLine";
+  import { tableButtons } from "./tableButtons";
+  import { blockButtons } from "./blockButtons";
+  import { mover, resizer } from "../blocks/blocks.svelte";
+  import { tables } from "../tables/tables.svelte";
   import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
   import { bracketMatching, indentOnInput } from "@codemirror/language";
   import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
   import { latexCompletions, openOnBrace } from "./completion";
+  import { carrySearch, findAndReplace } from "./search";
+  import { tidyPaste } from "./paste";
   import { ghostText } from "./ghost";
   import { suggestText } from "../ai/suggest";
   import { multipleCursors } from "./multicursor";
@@ -59,7 +65,10 @@
       bracketMatching(),
       closeBrackets(),
       highlightSelectionMatches(),
+      findAndReplace,
       flashField,
+      path.endsWith(".tex") ? tableButtons((line) => tables.open(path, line)) : [],
+      path.endsWith(".tex") ? blockButtons({ resize: () => resizer.open(path), move: () => mover.open(path) }) : [],
       autocompletion({
         override: [
           latexCompletions({
@@ -68,12 +77,14 @@
             macros: () => app.index.macros,
             environments: () => app.index.environments,
             files: () => app.filePaths(),
+            packages: () => app.index.packages,
             sources: () => Object.entries(app.buffers).filter(([p]) => p !== path && p.endsWith(".tex")).map(([, b]) => b.text),
           }),
         ],
         icons: false,
       }),
       openOnBrace,
+      path.endsWith(".tex") ? tidyPaste({ enabled: () => app.settings.tidyPaste, onTidy: () => app.notify("Joined broken lines in the pasted text. Undo puts them back.") }) : [],
       ghostText({
         enabled: () => app.settings.ai.suggestions && app.settings.ai.provider !== "off",
         suggest: (ctx, signal) => suggestText(ctx, signal, $state.snapshot(app.settings.ai)),
@@ -130,15 +141,22 @@
             else if (tr.isUserEvent("redo")) app.sound("redo");
           }
         }
-        if (u.selectionSet || u.docChanged) app.cursorLine = u.state.doc.lineAt(u.state.selection.main.head).number;
+        if (u.selectionSet || u.docChanged) noteCursor(u.state);
       }),
     ];
+  }
+
+  function noteCursor(state: EditorState) {
+    const { from, to, head } = state.selection.main;
+    app.cursorLine = state.doc.lineAt(head).number;
+    app.selection = { from, to };
   }
 
   function show(path: string | null) {
     if (!view) return;
     clearTimeout(searchTimer);
-    if (shown) states.set(shown, view.state);
+    const left = shown ? view.state : null;
+    if (left) states.set(shown!, left);
     shown = path;
     if (!path) return;
     let state = states.get(path);
@@ -147,6 +165,8 @@
       state = EditorState.create({ doc: text, extensions: extensions(path) });
     }
     view.setState(state);
+    if (left) carrySearch(view, left);
+    noteCursor(state);
     view.focus();
   }
 
