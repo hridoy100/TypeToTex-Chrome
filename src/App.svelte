@@ -74,7 +74,7 @@
         })),
         { id: "refresh", title: "Refresh files", run: () => app.refreshTree() },
         { id: "save", title: "Save", hint: "Ctrl S", run: () => app.saveAndMaybeCompile() },
-        { id: "save-all", title: "Save all files", hint: "Ctrl ⇧ S", run: () => app.saveAll() },
+        { id: "save-all", title: "Save all files", hint: "Ctrl ⇧ S", run: () => app.saveAll(true) },
         { id: "sync", title: "Show this line in the PDF", hint: "Ctrl Alt J", run: () => app.syncToPdf() },
       );
       list.push(
@@ -135,7 +135,7 @@
   const dark = $derived(app.settings.theme === "dark" || (app.settings.theme === "system" && systemDark));
 
   $effect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : app.settings.theme === "white" ? "white" : "light";
+    document.documentElement.dataset.theme = dark ? "dark" : app.settings.theme === "light" ? "light" : "white";
   });
 
   onMount(() => {
@@ -152,13 +152,13 @@
     };
   });
 
-  // The moon/sun button goes back to whichever light theme (White or Paper) was used last.
+  // The moon/sun button goes back to whichever light theme (White or Paper) was used last, White at first.
   $effect(() => {
     const t = app.settings.theme;
     if (t === "white" || t === "light") localStorage.setItem("typetotex.lightTheme", t);
   });
   function toggleTheme() {
-    const light = localStorage.getItem("typetotex.lightTheme") === "white" ? "white" : "light";
+    const light = localStorage.getItem("typetotex.lightTheme") === "light" ? "light" : "white";
     app.updateSettings({ theme: dark ? light : "dark" });
   }
 
@@ -229,7 +229,7 @@
       railOpen = !railOpen;
     } else if (e.key.toLowerCase() === "s") {
       e.preventDefault();
-      e.shiftKey ? app.saveAll() : app.saveAndMaybeCompile();
+      e.shiftKey ? app.saveAll(true) : app.saveAndMaybeCompile();
     } else if (e.key === "Enter") {
       e.preventDefault();
       app.compile(e.shiftKey ? "draft" : undefined);
@@ -305,7 +305,7 @@
 <CommandPalette bind:open={paletteOpen} {actions} />
 <TexSetup bind:open={texSetupOpen} />
 <NewProject bind:open={newProjectOpen} />
-<SettingsSheet bind:open={settingsOpen} onTexSetup={() => (texSetupOpen = true)} />
+<SettingsSheet bind:open={settingsOpen} />
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }

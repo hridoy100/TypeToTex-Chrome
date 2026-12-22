@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import TexSetup from "./TexSetup.svelte";
   import Sheet from "./Sheet.svelte";
   import { app } from "../store.svelte";
   import type { Engine, Entry } from "../api";
@@ -8,8 +10,44 @@
   import type { AiProvider, AiSettings } from "../api";
   import { BROWSER_MODELS, allowServer, deleteDownloaded, downloadedModels, pickModel, type Downloaded, type Readiness } from "../ai/models";
   import { VISION_MODELS } from "../ai/vision";
+  import SoundSettings from "./SoundSettings.svelte";
 
-  let { open = $bindable(false), onTexSetup }: { open?: boolean; onTexSetup: () => void } = $props();
+  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let aboutOpen = $state(false);
+  let generalPanel: HTMLDivElement;
+  let aboutButton: HTMLButtonElement;
+  let scrollTop = 0;
+
+  function showAbout() {
+    scrollTop = generalPanel.scrollTop;
+    open = false;
+    aboutOpen = true;
+  }
+
+  async function backToSettings() {
+    aboutOpen = false;
+    open = true;
+    await tick();
+    generalPanel.scrollTop = scrollTop;
+    aboutButton.focus({ preventScroll: true });
+  }
+
+  const sections = ["General", "Sounds"] as const;
+  let section = $state<(typeof sections)[number]>("General");
+  // AI Fix asks for Settings to show its model, which is under General.
+  $effect(() => {
+    if (app.settingsAsk) section = "General";
+  });
+
+  function navigateTabs(e: KeyboardEvent) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const index = sections.indexOf(section);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? sections.length - 1
+      : (index + (e.key === "ArrowRight" ? 1 : -1) + sections.length) % sections.length;
+    section = sections[next];
+    document.getElementById(`settings-tab-${section}`)?.focus();
+  }
 
   function texFiles(entries: Entry[], out: string[] = []): string[] {
     for (const e of entries) e.children ? texFiles(e.children, out) : e.name.endsWith(".tex") && out.push(e.path);
@@ -90,160 +128,183 @@
   ];
 </script>
 
+<TexSetup bind:open={aboutOpen} onBack={backToSettings} />
+
 <Sheet title="Settings" bind:open width={600}>
-  <h3>Appearance</h3>
-  <div class="row">
-    <span>Theme</span>
-    <div class="seg">
-      {#each [["system", "System"], ["white", "White"], ["light", "Paper"], ["dark", "Dark"]] as [value, label] (value)}
-        <button class:on={app.settings.theme === value} title={value === "light" ? "Warm off-white" : value === "system" ? "Paper or Dark, following your computer" : ""} onclick={() => app.updateSettings({ theme: value as "system" | "light" | "white" | "dark" })}>{label}</button>
+  {#snippet tabs()}
+    <div class="sections" role="tablist" aria-label="Settings">
+      {#each sections as name (name)}
+        <button role="tab" id="settings-tab-{name}" aria-controls="settings-panel-{name}"
+          aria-selected={section === name} tabindex={section === name ? 0 : -1}
+          onclick={() => section = name} onkeydown={navigateTabs}>{name}</button>
       {/each}
     </div>
-  </div>
-  <div class="row">
-    <span>PDF in the dark theme<small>Dark pages are easier on the eyes; white shows the document as it will print.</small></span>
-    <div class="seg">
-      <button class:on={app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: true })}>Dark</button>
-      <button class:on={!app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: false })}>White</button>
-    </div>
-  </div>
-  <div class="themes">
-    <span class="label">Editor colours</span>
-    <div class="grid">
-      <ThemeSwatch id={TYPETOTEX_THEME} name="TypeToTeX" selected={app.settings.editorTheme === TYPETOTEX_THEME} onpick={() => app.updateSettings({ editorTheme: TYPETOTEX_THEME })} />
-      {#each editorThemes as t (t.id)}
-        <ThemeSwatch id={t.id} name={t.name} colors={t.colors} selected={app.settings.editorTheme === t.id} onpick={() => app.updateSettings({ editorTheme: t.id })} />
-      {/each}
-    </div>
-  </div>
-  <div class="row">
-    <span>Editor text size</span>
-    <div class="stepper">
-      <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.max(10, app.settings.editorFontSize - 1) })}>−</button>
-      <span>{app.settings.editorFontSize}px</span>
-      <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.min(24, app.settings.editorFontSize + 1) })}>+</button>
-    </div>
-  </div>
-  <label class="row">
-    <span>Wrap long lines</span>
-    <input type="checkbox" checked={app.settings.wordWrap} onchange={(e) => app.updateSettings({ wordWrap: e.currentTarget.checked })} />
-  </label>
+  {/snippet}
 
-  <h3>Compiling</h3>
-  <label class="row">
-    <span>Compile when saving</span>
-    <input type="checkbox" checked={app.settings.compileOnSave} onchange={(e) => app.updateSettings({ compileOnSave: e.currentTarget.checked })} />
-  </label>
-
-  <label class="row">
-    <span>Compile mode <small>{COMPILE_MODES.find((m) => m.id === app.settings.compileMode)?.detail}</small></span>
-    <select value={app.settings.compileMode} onchange={(e) => app.updateSettings({ compileMode: e.currentTarget.value as CompileMode })}>
-      {#each COMPILE_MODES as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-    </select>
-  </label>
-
-  {#if app.project}
-    <label class="row">
-      <span>Main document</span>
-      <select value={app.mainFile ?? ""} onchange={(e) => app.setMainFile(e.currentTarget.value)}>
-        {#each texFiles(app.tree) as f (f)}<option value={f}>{f}</option>{/each}
-      </select>
-    </label>
-    <label class="row">
-      <span>Engine</span>
-      <select value={app.engine ?? ""} onchange={(e) => app.setEngine((e.currentTarget.value || null) as Engine | null)}>
-        {#each engines as [value, label] (label)}<option value={value ?? ""}>{label}</option>{/each}
-      </select>
-    </label>
-    <p class="note">Saved with this project. Automatic uses a <code>% !TeX program</code> comment if the document has one, otherwise pdfLaTeX.</p>
-  {/if}
-
-  <div class="row">
-    <span>TeX<small>TeX Live 2023 runs inside Chrome. Nothing is installed or uploaded.</small></span>
-    <button class="btn" onclick={() => { open = false; onTexSetup(); }}>About the built-in TeX…</button>
-  </div>
-
-  <h3>AI assistant</h3>
-  <label class="row">
-    <span>Model for AI Fix<small>Runs on your computer: the document isn't sent anywhere.</small></span>
-    <select value={ai.provider} onchange={(e) => setAi({ provider: e.currentTarget.value as AiProvider })}>
-      {#each providers as [value, label] (value)}<option {value}>{label}</option>{/each}
-    </select>
-  </label>
-  {#if ai.provider === "auto" || ai.provider === "webllm"}
-    <label class="row">
-      <span>Model in the browser<small>{ai.provider === "auto" ? "Used when Chrome has no built-in model. " : ""}{BROWSER_MODELS.find((m) => m.id === ai.model)?.note ?? ""}</small></span>
-      <select value={ai.model} onchange={(e) => setAi({ model: e.currentTarget.value })}>
-        {#each BROWSER_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
-      </select>
-    </label>
-  {/if}
-  {#if ai.provider === "server"}
-    <label class="row">
-      <span>Server address<small>OpenAI-compatible, such as Ollama or LM Studio, on localhost.</small></span>
-      <input type="text" value={ai.serverUrl} spellcheck="false" onchange={(e) => setAi({ serverUrl: e.currentTarget.value.trim() })} />
-    </label>
-    <label class="row">
-      <span>Model name</span>
-      <input type="text" value={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverModel: e.currentTarget.value.trim() })} />
-    </label>
-  {/if}
-  {#if ai.provider !== "off"}
+  <div bind:this={generalPanel} role="tabpanel" id="settings-panel-General" aria-labelledby="settings-tab-General" hidden={section !== "General"}>
+    <h3>Appearance</h3>
     <div class="row">
-      <span>Status<small>{status ? statusText(status) : "Checking…"}</small></span>
-      <div class="stepper">
-        {#if status?.r.state === "permission"}<button class="btn" onclick={allow}>Allow access</button>{/if}
-        <button class="btn" onclick={refreshStatus}>Check again</button>
+      <span>Theme</span>
+      <div class="seg">
+        {#each [["system", "System"], ["white", "White"], ["light", "Paper"], ["dark", "Dark"]] as [value, label] (value)}
+          <button class:on={app.settings.theme === value} title={value === "light" ? "Warm off-white" : value === "system" ? "White or Dark, following your computer" : ""} onclick={() => app.updateSettings({ theme: value as "system" | "light" | "white" | "dark" })}>{label}</button>
+        {/each}
       </div>
     </div>
-  {/if}
-
-  {#if ai.provider === "server"}
+    <div class="row">
+      <span>PDF in the dark theme<small>Dark pages are easier on the eyes; white shows the document as it will print.</small></span>
+      <div class="seg">
+        <button class:on={app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: true })}>Dark</button>
+        <button class:on={!app.settings.pdfDark} onclick={() => app.updateSettings({ pdfDark: false })}>White</button>
+      </div>
+    </div>
+    <div class="themes">
+      <span class="label">Editor colours</span>
+      <div class="grid">
+        <ThemeSwatch id={TYPETOTEX_THEME} name="TypeToTeX" selected={app.settings.editorTheme === TYPETOTEX_THEME} onpick={() => app.updateSettings({ editorTheme: TYPETOTEX_THEME })} />
+        {#each editorThemes as t (t.id)}
+          <ThemeSwatch id={t.id} name={t.name} colors={t.colors} selected={app.settings.editorTheme === t.id} onpick={() => app.updateSettings({ editorTheme: t.id })} />
+        {/each}
+      </div>
+    </div>
+    <div class="row">
+      <span>Editor text size</span>
+      <div class="stepper">
+        <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.max(10, app.settings.editorFontSize - 1) })}>−</button>
+        <span>{app.settings.editorFontSize}px</span>
+        <button class="btn" onclick={() => app.updateSettings({ editorFontSize: Math.min(24, app.settings.editorFontSize + 1) })}>+</button>
+      </div>
+    </div>
     <label class="row">
-      <span>Vision model name<small>For describing image figures, a model that can see, such as qwen2.5-vl-3b-instruct or gemma-3-4b-it. Leave empty to use the model above. PDF figures with words in them work with either.</small></span>
-      <input type="text" value={ai.serverVisionModel} placeholder={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverVisionModel: e.currentTarget.value.trim() })} />
+      <span>Wrap long lines</span>
+      <input type="checkbox" checked={app.settings.wordWrap} onchange={(e) => app.updateSettings({ wordWrap: e.currentTarget.checked })} />
     </label>
-  {:else if ai.provider !== "off"}
+
+    <h3>Compiling</h3>
     <label class="row">
-      <span>Model for image figures<small>{ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first describe an image, after you agree; PDF figures with words in them don't need it.</small></span>
-      <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value })}>
-        {#each VISION_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
+      <span>Compile when saving</span>
+      <input type="checkbox" checked={app.settings.compileOnSave} onchange={(e) => app.updateSettings({ compileOnSave: e.currentTarget.checked })} />
+    </label>
+
+    <label class="row">
+      <span>Compile mode <small>{COMPILE_MODES.find((m) => m.id === app.settings.compileMode)?.detail}</small></span>
+      <select value={app.settings.compileMode} onchange={(e) => app.updateSettings({ compileMode: e.currentTarget.value as CompileMode })}>
+        {#each COMPILE_MODES as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
       </select>
     </label>
-  {/if}
 
-  <div class="row downloads">
-    <span>Downloaded models<small>Kept in Chrome's storage for this extension. Chrome's built-in model is managed by Chrome.</small></span>
-    {#if downloads === null}
-      <small class="none">Checking…</small>
-    {:else if downloads.length === 0}
-      <small class="none">None</small>
+    {#if app.project}
+      <label class="row">
+        <span>Main document</span>
+        <select value={app.mainFile ?? ""} onchange={(e) => app.setMainFile(e.currentTarget.value)}>
+          {#each texFiles(app.tree) as f (f)}<option value={f}>{f}</option>{/each}
+        </select>
+      </label>
+      <label class="row">
+        <span>Engine</span>
+        <select value={app.engine ?? ""} onchange={(e) => app.setEngine((e.currentTarget.value || null) as Engine | null)}>
+          {#each engines as [value, label] (label)}<option value={value ?? ""}>{label}</option>{/each}
+        </select>
+      </label>
+      <p class="note">Saved with this project. Automatic uses a <code>% !TeX program</code> comment if the document has one, otherwise pdfLaTeX.</p>
     {/if}
-  </div>
-  {#each downloads ?? [] as m (m.id)}
-    <div class="row model">
-      <span>{m.name}<small>{m.use} · {m.size}</small></span>
-      <button class="btn" disabled={deleting !== null} onclick={() => remove(m)}>{deleting === m.id ? "Deleting…" : "Delete"}</button>
+
+    <div class="row">
+      <span>TeX<small>TeX Live 2023 runs inside Chrome. Nothing is installed or uploaded.</small></span>
+      <button bind:this={aboutButton} class="btn" onclick={showAbout}>About the built-in TeX…</button>
     </div>
-  {/each}
 
-  <label class="row">
-    <span>Suggest as you type<small>Grey text shows how a sentence might go on, from a model that's ready (nothing is downloaded for it). Tab accepts, Ctrl+→ takes one word, Esc dismisses, Alt+\ asks now.</small></span>
-    <input type="checkbox" checked={ai.suggestions} onchange={(e) => setAi({ suggestions: e.currentTarget.checked })} />
-  </label>
+    <h3>AI assistant</h3>
+    <label class="row">
+      <span>Model for AI Fix<small>Runs on your computer: the document isn't sent anywhere.</small></span>
+      <select value={ai.provider} onchange={(e) => setAi({ provider: e.currentTarget.value as AiProvider })}>
+        {#each providers as [value, label] (value)}<option {value}>{label}</option>{/each}
+      </select>
+    </label>
+    {#if ai.provider === "auto" || ai.provider === "webllm"}
+      <label class="row">
+        <span>Model in the browser<small>{ai.provider === "auto" ? "Used when Chrome has no built-in model. " : ""}{BROWSER_MODELS.find((m) => m.id === ai.model)?.note ?? ""}</small></span>
+        <select value={ai.model} onchange={(e) => setAi({ model: e.currentTarget.value })}>
+          {#each BROWSER_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if ai.provider === "server"}
+      <label class="row">
+        <span>Server address<small>OpenAI-compatible, such as Ollama or LM Studio, on localhost.</small></span>
+        <input type="text" value={ai.serverUrl} spellcheck="false" onchange={(e) => setAi({ serverUrl: e.currentTarget.value.trim() })} />
+      </label>
+      <label class="row">
+        <span>Model name</span>
+        <input type="text" value={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverModel: e.currentTarget.value.trim() })} />
+      </label>
+    {/if}
+    {#if ai.provider !== "off"}
+      <div class="row">
+        <span>Status<small>{status ? statusText(status) : "Checking…"}</small></span>
+        <div class="stepper">
+          {#if status?.r.state === "permission"}<button class="btn" onclick={allow}>Allow access</button>{/if}
+          <button class="btn" onclick={refreshStatus}>Check again</button>
+        </div>
+      </div>
+    {/if}
 
-  <label class="row">
-    <span>Point out figures without a description<small>For readers using a screen reader. A Describe button drafts one, which you check before it goes in.</small></span>
-    <input type="checkbox" checked={ai.figureNotes} onchange={(e) => setAi({ figureNotes: e.currentTarget.checked })} />
-  </label>
+    {#if ai.provider === "server"}
+      <label class="row">
+        <span>Vision model name<small>For describing image figures, a model that can see, such as qwen2.5-vl-3b-instruct or gemma-3-4b-it. Leave empty to use the model above. PDF figures with words in them work with either.</small></span>
+        <input type="text" value={ai.serverVisionModel} placeholder={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverVisionModel: e.currentTarget.value.trim() })} />
+      </label>
+    {:else if ai.provider !== "off"}
+      <label class="row">
+        <span>Model for image figures<small>{ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first describe an image, after you agree; PDF figures with words in them don't need it.</small></span>
+        <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value })}>
+          {#each VISION_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
+        </select>
+      </label>
+    {/if}
 
-  <h3>About</h3>
-  <div class="row">
-    <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
+    <div class="row downloads">
+      <span>Downloaded models<small>Kept in Chrome's storage for this extension. Chrome's built-in model is managed by Chrome.</small></span>
+      {#if downloads === null}
+        <small class="none">Checking…</small>
+      {:else if downloads.length === 0}
+        <small class="none">None</small>
+      {/if}
+    </div>
+    {#each downloads ?? [] as m (m.id)}
+      <div class="row model">
+        <span>{m.name}<small>{m.use} · {m.size}</small></span>
+        <button class="btn" disabled={deleting !== null} onclick={() => remove(m)}>{deleting === m.id ? "Deleting…" : "Delete"}</button>
+      </div>
+    {/each}
+
+    <label class="row">
+      <span>Suggest as you type<small>Grey text shows how a sentence might go on, from a model that's ready (nothing is downloaded for it). Tab accepts, Ctrl+→ takes one word, Esc dismisses, Alt+\ asks now.</small></span>
+      <input type="checkbox" checked={ai.suggestions} onchange={(e) => setAi({ suggestions: e.currentTarget.checked })} />
+    </label>
+
+    <label class="row">
+      <span>Point out figures without a description<small>For readers using a screen reader. A Describe button drafts one, which you check before it goes in.</small></span>
+      <input type="checkbox" checked={ai.figureNotes} onchange={(e) => setAi({ figureNotes: e.currentTarget.checked })} />
+    </label>
+
+    <h3>About</h3>
+    <div class="row">
+      <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
+    </div>
+  </div>
+
+  <div role="tabpanel" id="settings-panel-Sounds" aria-labelledby="settings-tab-Sounds" hidden={section !== "Sounds"}>
+    {#if section === "Sounds"}<SoundSettings />{/if}
   </div>
 </Sheet>
 
 <style>
+  .sections { display: flex; gap: 20px; border-bottom: 1px solid var(--rule); padding: 0 22px; }
+  .sections button { color: var(--ink-soft); padding: 6px 2px 9px; border-bottom: 2px solid transparent; font-weight: 500; }
+  .sections button:hover { color: var(--ink); }
+  .sections button[aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
+  [role="tabpanel"] { height: 100%; overflow-y: auto; padding: 16px 22px 22px; }
   h3 { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); font-weight: 500; margin: 18px 0 4px; }
   h3:first-child { margin-top: 0; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--rule); }

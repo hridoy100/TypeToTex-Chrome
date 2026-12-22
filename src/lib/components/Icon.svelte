@@ -9,6 +9,7 @@
     "folder-plus": "M2 4.5h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z M8 8v3 M6.5 9.5h3",
     chevron: "M6 4l4 4-4 4",
     minus: "M4 8h8",
+    download: "M8 2v8 M5 7l3 3 3-3 M2.5 10v3.5h11V10",
     upload: "M8 10.5V3 M5 6l3-3 3 3 M3 10.5v2a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2",
     "upload-folder": "M2 4.5h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z M8 12V8.5 M6.5 10 8 8.5 9.5 10",
     play: "M5 3.5v9l7-4.5z",

@@ -11,7 +11,8 @@
   import { ghostText } from "./ghost";
   import { suggestText } from "../ai/suggest";
   import { multipleCursors } from "./multicursor";
-  import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+  import { searchKeymap, highlightSelectionMatches, getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
+  import { insertionSound } from "./soundCues";
   import { latex } from "./latex";
   import { paperTheme, paperHighlight } from "./theme";
   import { wrapSelection } from "./formatting";
@@ -36,6 +37,7 @@
 
   let host: HTMLDivElement;
   let view: EditorView | undefined;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   // One EditorState per file keeps undo history and cursor when switching tabs.
   const states = new Map<string, EditorState>();
   const wrapping = new Compartment();
@@ -49,8 +51,8 @@
     return [
       lineNumbers(),
       highlightActiveLineGutter(),
-      activeLine,
       drawSelection(),
+      activeLine, // after drawSelection: its layer goes underneath the selection
       multipleCursors,
       history(),
       indentOnInput(),
@@ -96,8 +98,38 @@
         indentWithTab,
         ...defaultKeymap,
       ]),
+      // Observe keys even when the keymap handles them, including Enter and Backspace.
+      EditorView.domEventObservers({
+        keydown: (e) => { if (!e.repeat) app.typed(e); },
+        copy: () => app.sound("copy"),
+      }),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) app.edit(path, u.state.doc.toString());
+        if (u.transactions.some(t => t.isUserEvent("select.search"))) {
+          clearTimeout(searchTimer);
+          app.sound("match");
+        } else if (u.transactions.some(t => t.effects.some(e => e.is(setSearchQuery)))) {
+          // Wait for a pause in typing. Find Next above already announces a match.
+          clearTimeout(searchTimer);
+          if (app.settings.soundEvents.match || app.settings.soundEvents.empty) {
+            searchTimer = setTimeout(() => {
+              if (!view || !searchPanelOpen(view.state)) return;
+              const query = getSearchQuery(view.state);
+              if (query.valid) app.sound(query.getCursor(view.state).next().done ? "empty" : "match");
+            }, 300);
+          }
+        }
+        if (u.docChanged) {
+          app.edit(path, u.state.doc.toString());
+          for (const tr of u.transactions) {
+            const events = app.settings.soundEvents;
+            const cue = events.citation || events.equation ? insertionSound(tr) : null;
+            if (cue && events[cue]) app.sound(cue);
+            else if (tr.isUserEvent("input.paste")) app.sound("paste");
+            else if (tr.isUserEvent("input.complete")) app.sound("complete");
+            else if (tr.isUserEvent("undo")) app.sound("undo");
+            else if (tr.isUserEvent("redo")) app.sound("redo");
+          }
+        }
         if (u.selectionSet || u.docChanged) app.cursorLine = u.state.doc.lineAt(u.state.selection.main.head).number;
       }),
     ];
@@ -105,6 +137,7 @@
 
   function show(path: string | null) {
     if (!view) return;
+    clearTimeout(searchTimer);
     if (shown) states.set(shown, view.state);
     shown = path;
     if (!path) return;
@@ -120,7 +153,7 @@
   onMount(() => {
     view = new EditorView({ parent: host });
     show(app.active && !viewKind(app.active) ? app.active : null);
-    return () => view?.destroy();
+    return () => { clearTimeout(searchTimer); view?.destroy(); };
   });
 
   $effect(() => {

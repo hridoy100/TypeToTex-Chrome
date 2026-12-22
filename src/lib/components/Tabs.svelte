@@ -15,7 +15,7 @@
   <div class="tabs" role="tablist">
     {#each app.openPaths as path (path)}
       <div class="tab" class:active={app.active === path} role="tab" tabindex="0" aria-selected={app.active === path}
-        onclick={() => (app.active = path)} onkeydown={(e) => e.key === "Enter" && (app.active = path)}
+        onclick={() => app.activateTab(path)} onkeydown={(e) => e.key === "Enter" && app.activateTab(path)}
         onauxclick={(e) => e.button === 1 && close(e, path)} title={path}>
         <span>{basename(path)}</span>
         <button class="x" class:dirty={app.isDirty(path)} aria-label="Close {basename(path)}" onclick={(e) => close(e, path)}>

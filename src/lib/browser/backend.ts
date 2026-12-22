@@ -26,6 +26,15 @@ export const DEFAULT_SETTINGS: Settings = {
   split: 0.5,
   pdfDark: true,
   ai: DEFAULT_AI,
+  soundTyping: false,
+  soundKeyboard: "clicky",
+  soundSuccess: false,
+  soundError: false,
+  soundMilestones: false,
+  soundVolume: 0.6,
+  soundWordGoal: 2000,
+  soundEvents: {},
+  soundTones: {},
 };
 
 // ---- Settings ---------------------------------------------------------

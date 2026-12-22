@@ -1,8 +1,9 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import Sheet from "./Sheet.svelte";
   import { api, type ToolchainStatus } from "../api";
 
-  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let { open = $bindable(false), onBack }: { open?: boolean; onBack?: () => void } = $props();
 
   let status = $state<ToolchainStatus | null>(null);
 
@@ -12,6 +13,11 @@
 </script>
 
 <Sheet title="Built-in TeX" bind:open width={600}>
+  {#snippet actions()}
+    {#if onBack}
+      <button class="btn back" onclick={onBack}><Icon name="arrow-left" /> Back to Settings</button>
+    {/if}
+  {/snippet}
   <div class="banner">
     <strong>Ready to compile.</strong> TypeToTeX runs {status?.distribution ?? "TeX Live"} inside Chrome, compiled to WebAssembly.
     Your files are read from the folder you opened, and the PDF is written back to it. Nothing is uploaded, and it works offline.
@@ -44,6 +50,7 @@
 </Sheet>
 
 <style>
+  .back { color: var(--accent); margin-right: 6px; }
   .banner { padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, #16a34a 12%, transparent); margin-bottom: 14px; line-height: 1.5; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 6px 4px; border-top: 1px solid var(--rule); vertical-align: top; }

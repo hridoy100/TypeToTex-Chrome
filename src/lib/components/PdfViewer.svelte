@@ -7,6 +7,8 @@
   import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
   import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from "pdfjs-dist";
   import Icon from "./Icon.svelte";
+  import { basename } from "../paths";
+  import { trackTextLayer } from "../pdf/textSelection";
   import { app } from "../store.svelte";
 
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -31,6 +33,27 @@
   let loadSeq = 0;
 
   const dpr = () => window.devicePixelRatio || 1;
+  const stopTracking = new Map<number, () => void>(); // page index -> stop tracking its text layer
+
+  function forget(i: number) {
+    stopTracking.get(i)?.();
+    stopTracking.delete(i);
+  }
+
+  async function download() {
+    if (!app.pdf) return;
+    const name = basename(app.mainFile ?? "document").replace(/\.[^.]+$/, "") + ".pdf";
+    try {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([app.pdf.slice()], { type: "application/pdf" }));
+      link.download = name;
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      link.click();
+      app.sound("export");
+    } catch (e) {
+      app.notify(String(e), "error");
+    }
+  }
 
   function computeScale(): number {
     if (typeof fit === "number") return fit;
@@ -74,7 +97,10 @@
     drawnAt.clear();
     visible.clear();
     observer.disconnect();
-    while (pagesEl.children.length > pages.length) pagesEl.lastElementChild!.remove();
+    while (pagesEl.children.length > pages.length) {
+      forget(pagesEl.children.length - 1);
+      pagesEl.lastElementChild!.remove();
+    }
     pages.forEach((page, i) => {
       let box = pagesEl.children[i] as HTMLDivElement | undefined;
       if (!box) {
@@ -97,19 +123,28 @@
     const box = pagesEl.children[i] as HTMLDivElement | undefined;
     if (!page || !box || drawnAt.get(i) === scale) return;
     tasks.get(i)?.cancel();
-    const vp = page.getViewport({ scale: scale * dpr() });
+    const at = scale;
+    const vp = page.getViewport({ scale: at * dpr() });
     // Draw into a fresh canvas and swap it in, so the old image stays until the new one is ready.
     const canvas = document.createElement("canvas");
     canvas.width = Math.floor(vp.width);
     canvas.height = Math.floor(vp.height);
     const task = page.render({ canvas, viewport: vp });
     tasks.set(i, task);
-    task.promise
+    // Invisible text laid over the canvas, so the PDF's text can be selected and copied.
+    const text = document.createElement("div");
+    text.className = "textLayer";
+    const textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: page.getViewport({ scale: at }) });
+    Promise.all([task.promise, textLayer.render().catch(() => {})])
       .then(() => {
-        box.replaceChildren(canvas);
-        drawnAt.set(i, scale);
+        if (scale !== at) return;
+        box.style.setProperty("--total-scale-factor", String(at));
+        box.replaceChildren(canvas, text);
+        forget(i);
+        stopTracking.set(i, trackTextLayer(text));
+        drawnAt.set(i, at);
       })
-      .catch(() => {})
+      .catch(() => textLayer.cancel())
       .finally(() => tasks.get(i) === task && tasks.delete(i));
   }
 
@@ -248,6 +283,7 @@
     return () => {
       resize.disconnect();
       observer.disconnect();
+      for (const stop of stopTracking.values()) stop();
       loading?.destroy();
     };
   });
@@ -262,6 +298,7 @@
   <div class="tools">
     <span class="pages">{pageCount ? `${currentPage} / ${pageCount}` : ""}</span>
     <div class="zoom">
+      <button class="btn icon" title="Export PDF" aria-label="Export PDF" disabled={!app.pdf} onclick={download}><Icon name="download" /></button>
       <button class="btn" title="Zoom out" onclick={() => zoom(-0.1)}>−</button>
       <span class="pct">{Math.round(scale * 100)}%</span>
       <button class="btn" title="Zoom in" onclick={() => zoom(0.1)}>+</button>
@@ -323,7 +360,36 @@
     background: white; flex: none;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 28px rgb(0 0 0 / 0.08);
   }
+  .pages-wrap :global(.page) { position: relative; --scale-round-x: 1px; --scale-round-y: 1px; }
   .pages-wrap :global(canvas) { width: 100%; height: 100%; display: block; }
+  /* The text layer: transparent text placed over each glyph on the canvas (from pdf.js's pdf_viewer.css). */
+  .pages-wrap :global(.textLayer) {
+    position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial;
+    letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none;
+    transform-origin: 0 0; z-index: 0;
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+  }
+  .pages-wrap :global(.textLayer :is(span, br)) {
+    color: transparent; position: absolute; white-space: pre; cursor: text;
+    transform-origin: 0% 0%; user-select: text;
+  }
+  .pages-wrap :global(.textLayer > :not(.markedContent)),
+  .pages-wrap :global(.textLayer .markedContent span:not(.markedContent)) {
+    z-index: 1;
+    --font-height: 0;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    --scale-x: 1;
+    --rotate: 0deg;
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  }
+  .pages-wrap :global(.textLayer .markedContent) { display: contents; }
+  .pages-wrap :global(.textLayer span[role="img"]) { user-select: none; cursor: default; }
+  .pages-wrap :global(.textLayer ::selection) { background: color-mix(in srgb, var(--accent) 30%, transparent); color: transparent; }
+  .pages-wrap :global(.textLayer br::selection) { background: transparent; }
+  .pages-wrap :global(.textLayer .endOfContent) { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+  .pages-wrap :global(.textLayer.selecting .endOfContent) { top: 0; }
   :global([data-theme="dark"]) .pages-wrap.dark-pages :global(.page) { filter: invert(0.88) hue-rotate(180deg); }
   .zoom .btn.icon.pdfmode { display: none; }
   :global([data-theme="dark"]) .zoom .btn.icon.pdfmode { display: grid; }

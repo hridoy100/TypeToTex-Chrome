@@ -1,0 +1,76 @@
+TypeToTeX keyboard and event sounds
+The keyboard clips are edited from recordings. Clips are trimmed, filtered, faded, level adjusted and arranged for use as keystrokes. Special keys are assigned by ear where the source does not label them. The typewriter recording does not identify a model or year. The PDF refresh cue uses an edited page turn. The interface cues combine original synthesis with the recordings credited below.
+
+Recording credits and source pages
+
+Keychron Q1 — radon !! · recording credited to hot potato ASMR (CC BY 4.0)
+https://mechvibes.com/sound-packs/keychron-q1-x-gateron-milky-yellow
+
+AULA F75 — cool guy (alex Ortiz in pack metadata) (MIT)
+https://mechvibes.com/sound-packs/aula-f75
+
+HHKB Professional Hybrid — grcekh (CC0)
+https://freesound.org/people/grcekh/sounds/546032/
+
+Gateron Oil King — Laika/Raika · recording credited to Beaver_XD (MIT)
+https://mechvibes.com/sound-packs/gmk67-oil-kings
+
+Cherry MX Blue — SamsterBirdies (CC0)
+https://freesound.org/people/SamsterBirdies/sounds/489424/
+
+IBM Model M — Raymangold22 (CC0)
+https://commons.wikimedia.org/wiki/File:Typing_-_Model_M_1986.ogg
+
+Cherry MX Silent — John Gomez (bonesawmgraw) (CC0)
+https://freesound.org/people/bonesawmgraw/sounds/572977/
+
+MacBook Pro — PhillipArthurSimmons (CC0)
+https://freesound.org/people/PhillipArthurSimmons/sounds/541763/
+
+Typewriter — Nox_Sound (CC0)
+https://freesound.org/people/Nox_Sound/sounds/550340/
+
+PDF refresh — OwlStorm / Ashe Kirk (CC0)
+https://freesound.org/people/OwlStorm/sounds/151220/
+
+Keychron Q1 pack credited source   https://youtu.be/7aQsR9ihrts
+Oil King pack credited source   https://youtu.be/Amw7Jz1GFmA
+CC BY 4.0   https://creativecommons.org/licenses/by/4.0/
+CC0 1.0   https://creativecommons.org/publicdomain/zero/1.0/
+
+MIT License
+AULA F75 — Copyright (c) 2026 cool guy / alex Ortiz
+GMK67 Oil Kings — Copyright (c) 2026 Laika/Raika, recording credited to Beaver_XD
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Editor, LaTeX and word milestone sounds
+
+The four longer milestone cues use the Salamander Grand Piano, recorded by Alexander Holm (Yamaha C5), CC BY 3.0. The piano notes were trimmed, re-pitched, filtered, sequenced into original phrases and mixed with synthesized instruments and room reflections.
+https://github.com/Tonejs/audio/blob/master/salamander/README
+https://creativecommons.org/licenses/by/3.0/
+
+The short mechanical clicks and page sounds are edited excerpts, filtered, re-pitched, layered and mixed with synthesized tones. The following recordings were released under CC0.
+
+Typing Slow_A01.wav — John Gomez (bonesawmgraw)
+https://freesound.org/people/bonesawmgraw/sounds/572977/
+Keyboard Typing 1 (HHKB, Topre) — grcekh
+https://freesound.org/people/grcekh/sounds/546032/
+Page Turn (1) — OwlStorm / Ashe Kirk
+https://freesound.org/people/OwlStorm/sounds/151220/
