@@ -1,6 +1,8 @@
 # AI demo video: script and shot list
 
-**Length:** about 2 min 12 s. **Title:** *Ask the chart: TypeToTeX for blind and low-vision authors*
+**Length:** about 2 min 19 s. **Title:** *Ask the chart: TypeToTeX for blind and low-vision authors*
+
+**The first published version** shows the real app, but its AI answers are examples, and it says so on screen. The steps below are for filming real answers, to replace them.
 
 **The story:** a blind researcher is about to sign off a paper. A co-author has just added a chart and says "we're fastest at every size". The researcher asks the chart and gets an answer that doesn't match, with a warning that it may be wrong. So they ask the co-author to check, and the co-author finds the mistake.
 
@@ -41,8 +43,9 @@ Every voice is computer-made, and each person has a different one.
 - **Hear:** message sound.
 - **Co-author:** "Hey! The new chart is in. We're the fastest at every size. Okay to submit?"
 - **Narrator:** "It's their paper too. Before saying yes, they want to know what the chart shows."
+- **Narrator:** "So, in TypeToTeX, they ask the chart itself." *The chat opens as this is said.*
 
-### 3. Asking the chart · 0:26–1:05
+### 3. Asking the chart · 0:26–1:00
 
 - **See:** TypeToTeX with the source and PDF side by side. Large captions show the keys: **Ctrl+Shift+E** opens the chat, **Tab** goes to **About**, where Figure 1 is chosen, **Shift+Tab** goes back.
 - **Hear:** real typing, and the screen reader's words for each step.
@@ -55,25 +58,31 @@ Every voice is computer-made, and each person has a different one.
 - **Researcher, sending a message:** "The chart seems to say we're only fastest from two fifty-six up. Can you check?"
 - **Co-author:** "Oh! You're right. Only from two fifty-six. Good catch!"
 
-### 4. When the chart doesn't say · 1:05–1:26
+### 4. When the chart doesn't say · 1:00–1:17
 
 - **Researcher types and says:** `Which processor was used for the measurements?`
 - **Screen reader:** "Answer: *[The figure does not show which processor was used for the measurements.]*"
 - **Narrator:** "When the chart doesn't have the answer, it should say so. It can still be wrong, so important answers need checking."
 - **On screen:** "In our test, 67 of 78 answers about charts were right."
 
-### 5. Helping the next reader · 1:26–1:42
+### 5. Helping the next reader · 1:17–1:31
 
 - **See:** the Problems list points out a figure with no description. Click **Describe**. A draft appears. Click **Apply**, then rewrite it in the source. Show the author typing the part that matters: "Ours is the slowest at size 64 and the fastest from 256 up."
 - **Narrator:** "And authors can help the next reader. TypeToTeX points out figures without a description, and drafts one. The draft is only a start. The author adds what matters."
 
-### 6. For everyone who writes LaTeX · 1:42–1:58
+### 6. For everyone who writes LaTeX · 1:31–2:05
 
-- **See:** three quick shots, about 5 seconds each: **AI Fix** repairs an error; a pasted screenshot becomes a table; **Improve writing** marks its changes.
-- **Hear:** the app's own compile sound on the first shot.
-- **Narrator:** "The same tools help everyone: fix an error, with TeX checking the fix. Turn a picture into a table. Tidy a paragraph, and keep only the changes you like."
+- **See:** autocomplete first, about 17 seconds, in the Results section. Take out the sentence "Figure 1 shows the running times." and type in its place:
+  1. `The running time grows with matr`: a list offers *matrix*. **Tab** takes it.
+  2. ` size, as Figure~\ref{`: a list shows the paper's labels. **↓**, then **Tab** picks `fig:time`.
+  3. ` shows. Working in blocks `, then pause: grey text suggests the rest of the sentence. **Tab** takes it. Compile, and show the new sentence in the PDF. *Use what the model really suggests.*
+- **See:** then three quick shots: **AI Fix** repairs an error; a pasted screenshot becomes a table; **Improve writing** marks its changes, and a click leaves one out.
+- **Hear:** the app's own compile sound after the error is fixed.
+- **Narrator:** "The same tools help everyone. Start a word, and it offers the rest, with words from your own paper first. Point to a figure, and it lists your labels. Pause, and grey text suggests how the sentence could go on. Tab takes it. Or just keep typing."
+- **Narrator:** "Fix an error, with TeX checking the fix. Turn a picture into a table. Tidy a paragraph, and keep only the changes you like."
+- **On screen:** "Words and labels need no AI model", then "Grey text comes from an AI model on your computer".
 
-### 7. The end · 1:58–2:12
+### 7. The end · 2:05–2:19
 
 - **See:** the **AI features** switch, then the TypeToTeX name and link.
 - **Narrator:** "It all runs on your computer, so your paper isn't uploaded. Don't want AI? Turn it off. TypeToTeX is free, for Chrome."
@@ -98,7 +107,8 @@ Every voice is computer-made, and each person has a different one.
 - [ ] Open `demo-paper` for scenes 1 to 5. Its chart and data are made up, so there are no rights to clear.
 - [ ] Open `demo-paper-extras` for scene 6. Compile it and use AI Fix on the first error. Then paste `table-to-paste.png` under "Memory", and use Improve writing on the paragraph under "Measurements".
 - [ ] Copy both folders first and film with the copies, since filming changes the files.
-- [ ] Use the light theme, so the chart keeps its real colours.
+- [ ] Use the **white** theme, with a white PDF, so the chart keeps its real colours.
+- [ ] In **Settings › AI**, turn on **Suggest words** and **Suggest the rest of the sentence**.
 - [ ] Keep "fastest at every size" out of the document. The model reads the text around a figure, and that could mislead it.
 - [ ] In **Settings › AI**, check that **Model for pictures** is Qwen3.5 4B. Every answer in the video should end with "Answered by Qwen3.5 4B".
 - [ ] Ask the two questions as written and use the first answer. If it's wrong or different, change the story to match. Never edit an answer or retry until one looks good.

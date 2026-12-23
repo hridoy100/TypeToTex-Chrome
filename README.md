@@ -1,4 +1,4 @@
-![TypeToTeX Web Extension compiling LaTeX in the browser and jumping from the PDF to the source](docs/web-extension-red.svg)
+![TypeToTeX in a browser tab: Tab finishes a word and a sentence, the PDF is compiled beside the source, a question about a chart gets an example answer with a warning to check it, and AI Fix repairs an error after TeX has checked the change](docs/typetotex.gif)
 
 <p align="center">
   <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip"><img src="docs/download/extension.svg" alt="Download TypeToTeX for Browser (extension)" width="420"></a>
@@ -29,10 +29,11 @@ https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 - **Jump between source and PDF.** Double-click the PDF to land on the source line; Ctrl+Alt+J shows the current line in the PDF.
 - **Readable errors.** Problems are listed under the editor in plain words; click one to go to the line.
 - **AI Fix for compile errors.** Click **AI Fix** next to an error. A small language model running on your computer proposes a change, and TeX checks it with a quick build before you see it. You review the change and apply it; Undo takes it back. See [AI Fix](#ai-fix).
-- **Chat, and answers about figures** with a model on your computer, made with blind and low-vision readers in mind. See [Ask about a figure](#ask-about-a-figure).
+- **Ask a chart a question.** A chat with a model on your computer answers questions about your project and its figures, made with blind and low-vision readers in mind. It can be wrong, so it warns you when a second look disagrees. See [Ask about a figure](#ask-about-a-figure).
 - **AI is optional.** One switch, **Settings › AI › AI features**, hides everything that uses a model and frees the memory it takes. The rest works without any model, and errors with a sure answer, such as a missing package, keep a **Quick Fix** button.
 - **Compile modes.** Full (every pass and the bibliography), Fast (one pass), Draft (one pass, images as boxes), or Current file only.
 - **pdfLaTeX or XeLaTeX,** per project or with a `% !TeX program = xelatex` line.
+- **Autocomplete that knows your paper.** Start a word, and a list offers the rest, with your own paper's words first. With an AI model on your computer, grey text suggests how the sentence could go on. Tab takes either. See [Autocomplete](#autocomplete).
 - **Helpful editor.** Autocomplete for commands, environments, your `\newcommand` macros, `\ref` labels and `\cite` keys; outline; find and replace (Ctrl+F) with a match count, whole words and regular expressions; command palette (Ctrl+K); 16 colour schemes (Settings › Themes).
 - **Figures, tables and parts of your text.** Resize what the cursor is in, or move it to its own file and `\input` it. See [Resize and move to a file](#resize-and-move-to-a-file) and [Improve table](#improve-table).
 - **Tidy pasting.** Text copied from a chat, a terminal or a PDF often has a line break wherever its window ended. Pasting joins those lines, and leaves blank lines, `\\`, lists, commands, comments, tables, code and one-sentence-per-line text alone. One Undo gives the text back as it was pasted; turn it off in Settings › General.
