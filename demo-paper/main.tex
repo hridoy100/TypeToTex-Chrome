@@ -1,0 +1,52 @@
+\documentclass[10pt]{article}
+\usepackage[margin=1in, top=0.6in, bottom=0.7in]{geometry}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{graphicx}
+
+\title{Faster Matrix Multiplication on Everyday Computers}
+\author{Example paper with made-up data}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Many programs spend most of their time multiplying matrices. We describe a
+method that splits a matrix into parts that fit in fast memory, and compare it
+with three known methods.
+\end{abstract}
+
+\section{Introduction}
+The product $C = AB$ of two $n \times n$ matrices is defined by
+\begin{equation}
+  c_{ij} = \sum_{k=1}^{n} a_{ik} b_{kj}.
+  \label{eq:product}
+\end{equation}
+Computing Equation~\ref{eq:product} directly takes $n^3$ multiplications.
+Known methods lower the cost by reusing earlier results or by reading memory in
+a better order. Our method does both.
+
+\section{Method}
+We first split each matrix into blocks. The size of a block is chosen once, when
+the program starts. Blocks are then multiplied in an order that keeps the most
+recently used ones in fast memory.
+
+\section{Results}
+We compared four methods: the direct one (Naive), one that works in blocks
+(Blocked), Strassen's method (Strassen) and the method of this paper (Ours).
+Each was run ten times on random matrices, and we report the average.
+Figure~\ref{fig:time} shows the running times.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.55\linewidth]{figures/running-time.png}
+  \caption{Running time against matrix size.}
+  \label{fig:time}
+\end{figure}
+
+\section{Conclusion}
+Splitting matrices into blocks and ordering the work with care are simple changes
+that need no special hardware.
+
+\end{document}

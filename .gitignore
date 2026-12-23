@@ -9,3 +9,6 @@ vendor/
 
 # Figures from other people's papers, used only by the test page
 src/eval/paper-figures/*.png
+
+# What TypeToTeX makes beside a paper: the PDF and build files
+.typetotex/
