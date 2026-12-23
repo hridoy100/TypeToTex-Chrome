@@ -1,4 +1,4 @@
-![TypeToTeX in a browser tab: Tab finishes a word and a sentence, the PDF is compiled beside the source, a question about a chart gets an example answer with a warning to check it, and AI Fix repairs an error after TeX has checked the change](docs/typetotex.gif)
+![Compile timed out? Finish it here. An online LaTeX editor stops compiling before the PDF is ready; a click on Compile with TypeToTeX runs TeX on your own computer, without the time limit, and the PDF appears beside the source. Then TypeToTeX's own editor: Tab finishes a word and a sentence, and a question about a chart gets an example answer with a warning to check it](docs/typetotex.gif)
 
 <p align="center">
   <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip"><img src="docs/download/extension.svg" alt="Download TypeToTeX for Browser (extension)" width="420"></a>
@@ -20,11 +20,17 @@ This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy10
 
 ## See it in action
 
-**Ask the chart** (2 min 19 s, with captions; it starts muted, so turn the sound on). A blind researcher checks a co-author's claim about a chart before their paper goes out. Then: figure descriptions, autocomplete, AI Fix, tables from pictures, and tidier writing.
+Both videos start muted, so turn the sound on.
+
+**Compile timed out? Finish it on your own computer** (1 min 5 s). When an online LaTeX editor stops before the PDF is ready, click **Compile with TypeToTeX**: your computer compiles the project, without the time limit, and the PDF opens beside the source. [How it works](#in-online-latex-editors-compile-in-your-browser)
+
+https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
+
+**Ask the chart** (2 min 19 s, with captions). A blind researcher checks a co-author's claim about a chart before their paper goes out. Then: figure descriptions, autocomplete, AI Fix, tables from pictures, and tidier writing.
 
 https://github.com/user-attachments/assets/a4347747-8be5-4370-81bf-1353e1db237f
 
-<sub>The app is real; the AI's answers in the video are examples, and real ones can be wrong. The people are examples too, and their voices are computer-made. [Read the script](docs/ai-demo-script.md), or see [how often the answers were right](#ask-about-a-figure).</sub>
+<sub>The app is real; the AI's answers in this second video are examples, and real ones can be wrong. The people are examples too, and their voices are computer-made. [Read the script](docs/ai-demo-script.md), or see [how often the answers were right](#ask-about-a-figure).</sub>
 
 ## What it does
 
@@ -47,9 +53,7 @@ https://github.com/user-attachments/assets/a4347747-8be5-4370-81bf-1353e1db237f
 
 ## In online LaTeX editors: compile in your browser
 
-With TypeToTeX installed, projects in a supported online LaTeX editor get a **TypeToTeX** button next to **Recompile**. Click it, and TypeToTeX compiles the project on your own computer, in your browser, and shows the PDF on top of the editor's PDF pane. That helps with large projects that don't finish compiling online: when that happens, the button reads **Compile with TypeToTeX**. You keep editing online, with your collaborators, as usual.
-
-https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
+With TypeToTeX installed, projects in a supported online LaTeX editor get a **TypeToTeX** button next to **Recompile**. Click it, and TypeToTeX compiles the project on your own computer, in your browser, and shows the PDF on top of the editor's PDF pane. **TypeToTeX has no compile time limit**, so it can finish large projects that time out online: when that happens, the button reads **Compile with TypeToTeX**. ([Watch it](#see-it-in-action).) You keep editing online, with your collaborators, as usual.
 
 The panel is built to feel like part of the editor:
 
