@@ -2,6 +2,7 @@
   // A table or formula from a picture: the picture above, the copy below, corrected by hand.
   import Sheet from "./Sheet.svelte";
   import ModelGate from "./ModelGate.svelte";
+  import { aiOn } from "../ai/on";
   import { pictures as p, type Kind } from "../pictures/pictures.svelte";
 
   const KINDS: Array<[Kind, string]> = [["table", "Table"], ["equation", "Formula"], ["image", "Insert the picture itself"]];
@@ -24,10 +25,10 @@
 
 <svelte:window onpaste={paste} />
 
-<Sheet title="From a picture" width={840} bind:open={() => p.isOpen, (v) => { if (!v) p.close(); }}>
+<Sheet title={aiOn() ? "From a picture" : "Insert a picture"} width={840} bind:open={() => p.isOpen, (v) => { if (!v) p.close(); }}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class={["paper", { empty: !p.picture }]} ondragover={(e) => e.preventDefault()} ondrop={drop}>
-    {#if p.picture}<img src={p.picture.url} alt="Your copy: what the model reads" />
+    {#if p.picture}<img src={p.picture.url} alt={aiOn() ? "Your copy: what the model reads" : "The picture to insert"} />
     {:else}
       <p>Paste a screenshot here, or drop a picture.</p>
       <button class="btn choose" onclick={() => input?.click()}>Choose a file…</button>
@@ -35,7 +36,7 @@
     {/if}
   </div>
 
-  {#if p.picture}
+  {#if aiOn() && p.picture}
     <div class="kinds" role="group" aria-label="What's in the picture">
       <span>What's in it?</span>
       {#each KINDS as [kind, name] (kind)}<button class="btn" aria-pressed={p.kind === kind} onclick={() => p.choose(kind)}>{name}</button>{/each}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import TexSetup from "./TexSetup.svelte";
   import Sheet from "./Sheet.svelte";
   import { app } from "../store.svelte";
@@ -61,7 +61,6 @@
     ["chrome", "Chrome's built-in model"],
     ["webllm", "A model in the browser (WebGPU)"],
     ["server", "A model server on this computer"],
-    ["off", "Off"],
   ];
 
   const ai = $derived(app.settings.ai);
@@ -79,7 +78,7 @@
     if (seq === statusSeq) status = { name: model.name, r };
   }
   $effect(() => {
-    if (!open) return;
+    if (!open || !ai.enabled) return;
     void [ai.provider, ai.model, ai.serverUrl, ai.serverModel];
     refreshStatus();
   });
@@ -101,10 +100,9 @@
     downloads = await downloadedModels().catch(() => []);
   }
   $effect(() => {
-    if (open) {
-      refreshDownloads();
-      void suggestions.refresh();
-    }
+    if (!open || section !== "AI") return;
+    refreshDownloads();
+    if (ai.enabled) untrack(() => void suggestions.refresh());
   });
   async function remove(m: Downloaded) {
     deleting = m.id;
@@ -207,21 +205,27 @@
 
     <h3>About</h3>
     <div class="row">
-      <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Chrome keeps the extension up to date.</small></span>
+      <span>TypeToTeX for Chrome {__APP_VERSION__}<small>Get newer versions from the project's Releases page.</small></span>
     </div>
   </div>
 
   <div role="tabpanel" id="settings-panel-AI" aria-labelledby="settings-tab-AI" hidden={section !== "AI"}>
+    <label class="row">
+      <span>AI features<small>Chat, questions about figures, AI Fix, improving your writing and more, with models that run on your computer. Nothing is downloaded until you agree. Off hides them all and frees the memory they use; downloaded models stay until you delete them.</small></span>
+      <input type="checkbox" role="switch" checked={ai.enabled} onchange={(e) => setAi({ enabled: e.currentTarget.checked })} />
+    </label>
+
     <h3>While you write</h3>
     <label class="row">
       <span>Suggest words<small>A list as you type: words from your project first, then common academic words and similar words. Tab takes the first, ↓ picks another, Esc closes it, Ctrl+Space opens it. Needs no AI model.</small></span>
       <input type="checkbox" checked={app.settings.wordHints} onchange={(e) => app.updateSettings({ wordHints: e.currentTarget.checked })} />
     </label>
+    {#if ai.enabled}
     <label class="row">
       <span>Suggest the rest of the sentence<small>An AI model continues in grey text when you pause after a space. Tab accepts, Ctrl+→ takes one word, Esc dismisses, Alt+\ asks now. It stops before any number or citation your text doesn't have.</small></span>
       <input type="checkbox" checked={ai.suggestions} onchange={(e) => setAi({ suggestions: e.currentTarget.checked })} />
     </label>
-    {#if ai.suggestions && ai.provider !== "off"}
+    {#if ai.suggestions}
       <div class="row model">
         <span>{suggestions.model ? `On, with ${suggestions.model}.` : suggestions.model === null ? "Needs a model on this computer." : "Looking for a model…"}</span>
         {#if suggestions.model === null && suggestions.setup.phase === "idle"}<button class="btn" onclick={() => suggestions.turnOn()}>Set it up</button>{/if}
@@ -254,28 +258,28 @@
         <input type="text" value={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverModel: e.currentTarget.value.trim() })} />
       </label>
     {/if}
-    {#if ai.provider !== "off"}
-      <div class="row">
-        <span>Status<small>{status ? statusText(status) : "Checking…"}</small></span>
-        <div class="stepper">
-          {#if status?.r.state === "permission"}<button class="btn" onclick={allow}>Allow access</button>{/if}
-          <button class="btn" onclick={refreshStatus}>Check again</button>
-        </div>
+    <div class="row">
+      <span>Status<small>{status ? statusText(status) : "Checking…"}</small></span>
+      <div class="stepper">
+        {#if status?.r.state === "permission"}<button class="btn" onclick={allow}>Allow access</button>{/if}
+        <button class="btn" onclick={refreshStatus}>Check again</button>
       </div>
-    {/if}
+    </div>
 
     {#if ai.provider === "server"}
       <label class="row">
         <span>Vision model name<small>For figures, and tables and formulas in pictures: a model that can see, such as qwen2.5-vl-3b-instruct or gemma-3-4b-it. Leave empty to use the model above. PDF figures with words in them work with either.</small></span>
         <input type="text" value={ai.serverVisionModel} placeholder={ai.serverModel} spellcheck="false" onchange={(e) => setAi({ serverVisionModel: e.currentTarget.value.trim() })} />
       </label>
-    {:else if ai.provider !== "off"}
+    {:else}
       <label class="row">
         <span>Model for pictures<small>Describes figures and copies tables and formulas from pictures. It can also write, so autocomplete and grammar use it when no other model is downloaded. {ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first use it, after you agree.</small></span>
         <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value, visionPicked: true })}>
           {#each VISION_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
         </select>
       </label>
+    {/if}
+
     {/if}
 
     <div class="row downloads">
@@ -294,7 +298,7 @@
     {/each}
 
     <label class="row">
-      <span>Point out figures without a description<small>For readers using a screen reader. A Describe button drafts one, which you check before it goes in.</small></span>
+      <span>Point out figures without a description<small>For readers using a screen reader. {ai.enabled ? "A Describe button drafts one, which you check before it goes in." : "They hear the description in place of the picture."}</small></span>
       <input type="checkbox" checked={ai.figureNotes} onchange={(e) => setAi({ figureNotes: e.currentTarget.checked })} />
     </label>
   </div>

@@ -3,6 +3,7 @@
 // picture itself goes in as a figure.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
+import { aiOn } from "../ai/on";
 import { newErrors } from "../newErrors";
 import { croppedPage, plainPicture } from "../ai/images";
 import { loadedPackages, packagesUsed, preambleInputs } from "../ai/fix";
@@ -99,6 +100,7 @@ class Pictures {
       const own = blob.type === "image/png" || blob.type === "image/jpeg" ? blob : await plainPicture(blob, 4096);
       this.picture = { blob: own, url: URL.createObjectURL(plain) };
       this.plain = plain;
+      if (!aiOn()) this.choose("image");
     } catch {
       this.problem = "This picture can't be read. Use a PNG, JPEG, WebP or GIF.";
     }

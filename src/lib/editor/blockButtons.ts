@@ -7,6 +7,8 @@ import { offeredBlock } from "../blocks/blocks";
 export interface BlockActions {
   resize: () => void;
   move: () => void;
+  /** The next two need a model: offered only while this says so. */
+  ai: () => boolean;
   write: () => void;
   ask: () => void;
 }
@@ -91,9 +93,9 @@ export function blockButtons(actions: BlockActions) {
           if (!u.docChanged && !u.selectionSet) return;
           this.decorations = find(u.state);
           clearTimeout(this.timer);
-          if (several(u.state) || reads(u.state)) {
+          if (several(u.state) || (actions.ai() && reads(u.state))) {
             this.timer = setTimeout(() => {
-              const which = { block: several(u.view.state), text: reads(u.view.state) };
+              const which = { block: several(u.view.state), text: actions.ai() && reads(u.view.state) };
               if (!which.block && !which.text) return;
               const pos = u.view.state.selection.main.from;
               u.view.dispatch({ effects: show.of({ pos, above: true, create: () => ({ dom: buttons(actions, which) }) }) });

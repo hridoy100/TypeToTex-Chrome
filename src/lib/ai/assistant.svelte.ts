@@ -3,8 +3,9 @@
 // every proposal is typeset once in memory to check it before it's offered.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
+import { aiOn, fixName } from "./on";
 import { applyProposal, fixable, isWholeDocument, lacksDocument, missingFile, preambleInputs, type Proposal, type Verdict } from "./fix";
-import { describeStep, modelStep, ruleStep, type FixJob } from "./engine";
+import { describeStep, modelStep, ruleFor, ruleStep, type FixJob } from "./engine";
 import { allowServer, pickModel, pickVisionModel, type Model } from "./models";
 import { findFigures, isFigureNote, type Figure } from "../browser/figures";
 import { drawingOf, imageOf } from "./figureFiles";
@@ -49,7 +50,39 @@ class Assistant {
   fixes = $state<Record<string, FixState>>({});
   private running = new Map<string, AbortController>();
 
-  canFix = (d: Diagnostic) => (fixable(d) || isFigureNote(d)) && app.settings.ai.provider !== "off";
+  canFix = (d: Diagnostic) => (aiOn() ? fixable(d) || isFigureNote(d) : !!this.known[fixKey(d)]);
+
+  /** With AI off, the errors of the last compile that a built-in rule knows a change for. */
+  private known = $state<Record<string, boolean>>({});
+  private looks = 0;
+
+  /** Look which errors have a known fix, so the button is only on those. */
+  async look(diagnostics: Diagnostic[]) {
+    const turn = ++this.looks;
+    const known: Record<string, boolean> = {};
+    const main = app.mainFile;
+    for (const d of main ? diagnostics.filter(fixable) : []) {
+      const texts = await this.textsFor(d, main!).catch(() => null);
+      if (texts && ruleFor({ target: d, mainFile: main!, texts, files: app.filePaths() })) known[fixKey(d)] = true;
+    }
+    if (turn === this.looks) this.known = known;
+  }
+
+  /** The text of the error's file, the main document and the preamble files it brings in. */
+  private async textsFor(d: Diagnostic, main: string): Promise<Record<string, string>> {
+    const texts: Record<string, string> = { [main]: await app.textOf(main) };
+    if (d.file && !(d.file in texts)) texts[d.file] = await app.textOf(d.file);
+    // A preamble kept in its own file says which packages are loaded.
+    for (const path of preambleInputs(texts[main])) {
+      if (path in texts) continue;
+      try {
+        texts[path] = await app.textOf(path);
+      } catch {
+        // Not in the project (a file from TeX Live, or a typo): nothing to read.
+      }
+    }
+    return texts;
+  }
 
   /** Whether this is a figure to describe rather than an error to fix. */
   describes = (d: Diagnostic) => isFigureNote(d);
@@ -65,6 +98,13 @@ class Assistant {
     const key = fixKey(d);
     this.running.get(key)?.abort();
     this.running.delete(key);
+  }
+
+  /** Stop everything and forget what was proposed. */
+  clear() {
+    for (const control of this.running.values()) control.abort();
+    this.running.clear();
+    this.fixes = {};
   }
 
   dismiss(d: Diagnostic) {
@@ -98,19 +138,9 @@ class Assistant {
 
   private async find(key: string, d: Diagnostic, download: boolean, signal: AbortSignal, seeImage = false) {
     const main = app.mainFile;
-    if (!main) return this.set(key, { phase: "unavailable", message: "AI Fix needs a main document. Choose one in Settings." });
+    if (!main) return this.set(key, { phase: "unavailable", message: `${fixName()} needs a main document. Choose one in Settings.` });
     if (isFigureNote(d)) return this.describe(key, d, main, { download, seeImage: download || seeImage }, signal);
-    const texts: Record<string, string> = { [main]: await app.textOf(main) };
-    if (d.file && !(d.file in texts)) texts[d.file] = await app.textOf(d.file);
-    // A preamble kept in its own file says which packages are loaded.
-    for (const path of preambleInputs(texts[main])) {
-      if (path in texts) continue;
-      try {
-        texts[path] = await app.textOf(path);
-      } catch {
-        // Not in the project (a file from TeX Live, or a typo): nothing to read.
-      }
-    }
+    const texts = await this.textsFor(d, main);
     const engine = app.engine;
     const job: FixJob = {
       target: d,
@@ -133,6 +163,8 @@ class Assistant {
     // A file that isn't in the project: a model would only guess at a path.
     const wanted = missingFile(d);
     if (wanted) return this.set(key, { phase: "failed", message: `There's no file like ${wanted} in this project. Upload it (Files → Upload), or correct its name in the document.` });
+
+    if (!aiOn()) return this.set(key, { phase: "failed", message: "The known fix for this error doesn't work here. With AI features on (Settings, under AI), a language model on your computer can look for one." });
 
     // 2. Ask the language model, which needs to know where the error is.
     if (!d.file || !d.line) return this.set(key, { phase: "failed", message: "This error doesn't say where it is, so there's nothing to show the model." });
@@ -284,7 +316,7 @@ class Assistant {
     if (!(main in texts)) texts[main] = await app.textOf(main);
     const changes = applyProposal($state.snapshot(p) as Proposal, main, texts);
     if (!changes) {
-      this.set(key, { phase: "failed", message: "The file changed since this fix was made. Run AI Fix again." });
+      this.set(key, { phase: "failed", message: `The file changed since this fix was made. Run ${fixName()} again.` });
       return;
     }
     delete this.fixes[key];

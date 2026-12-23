@@ -21,6 +21,7 @@
   import { pictureDrop } from "./pictureDrop";
   import { pictures } from "../pictures/pictures.svelte";
   import { chat } from "../chat/chat.svelte";
+  import { aiOn } from "../ai/on";
   import { writing } from "../writing/writing.svelte";
   import { multipleCursors } from "./multicursor";
   import { searchKeymap, highlightSelectionMatches, getSearchQuery, searchPanelOpen, setSearchQuery } from "@codemirror/search";
@@ -90,7 +91,7 @@
       findAndReplace,
       flashField,
       path.endsWith(".tex") ? tableButtons((line) => tables.open(path, line)) : [],
-      path.endsWith(".tex") ? blockButtons({ resize: () => resizer.open(path), move: () => mover.open(path), write: () => writing.open(path), ask: () => chat.open() }) : [],
+      path.endsWith(".tex") ? blockButtons({ resize: () => resizer.open(path), move: () => mover.open(path), write: () => writing.open(path), ask: () => chat.open(), ai: aiOn }) : [],
       wordKeys,
       autocompletion({
         override: [
@@ -111,7 +112,7 @@
       path.endsWith(".tex") ? tidyPaste({ enabled: () => app.settings.tidyPaste, onTidy: () => app.notify("Joined broken lines in the pasted text. Undo puts them back.") }) : [],
       path.endsWith(".tex") ? pictureDrop((file) => { noteCursor(view!.state); void pictures.open(path, file); }) : [],
       ghostText({
-        enabled: () => app.settings.ai.suggestions && app.settings.ai.provider !== "off",
+        enabled: () => aiOn() && app.settings.ai.suggestions,
         suggest: (ctx, signal, onText) => suggestions.ask(ctx, signal, onText),
         hint: (state, pos) => (app.settings.wordHints && path.endsWith(".tex") && isProse(state, pos) ? wordIndex.ahead(state.sliceDoc(Math.max(0, pos - 200), pos)) : null),
       }),
@@ -121,13 +122,13 @@
       wrapping.of(app.settings.wordWrap ? EditorView.lineWrapping : []),
       fontSize.of(EditorView.theme({ ".cm-scroller": { fontSize: `${app.settings.editorFontSize}px` } })),
       // Ahead of the Mac's own Ctrl+Shift+E, which selects to the end of the line.
-      Prec.high(keymap.of(["Mod-Shift-e", "Ctrl-Shift-e"].map((key) => ({ key, run: () => (chat.open(), true) })))),
+      Prec.high(keymap.of(["Mod-Shift-e", "Ctrl-Shift-e"].map((key) => ({ key, run: () => aiOn() && (chat.open(), true) })))),
       keymap.of([
         { key: "Mod-s", run: () => (app.saveAndMaybeCompile(path), true), preventDefault: true },
         { key: "Mod-Enter", run: () => (app.compile(), true), preventDefault: true },
         { key: "Mod-Shift-Enter", run: () => (app.compile("draft"), true), preventDefault: true },
         { key: "Mod-Alt-j", run: () => (app.syncToPdf(path), true), preventDefault: true },
-        ...(path.endsWith(".tex") ? [{ key: "Mod-Shift-g", run: () => (void writing.open(path), true), preventDefault: true }] : []),
+        ...(path.endsWith(".tex") ? [{ key: "Mod-Shift-g", run: () => aiOn() && (void writing.open(path), true), preventDefault: true }] : []),
         ...completionKeymap,
         { key: "Mod-b", run: wrapSelection("\\textbf{", "}") },
         { key: "Mod-i", run: wrapSelection("\\textit{", "}") },

@@ -49,16 +49,21 @@ async function check(job: FixJob, p: Proposal, attempt: number): Promise<Verdict
   return judge(job.target, job.before, after, lineShift(p, job.target, job.mainFile, job.texts, changes));
 }
 
-/** A fix from the built-in rules (a missing package), if one applies and TeX agrees. */
-export async function ruleStep(job: FixJob): Promise<Found | null> {
+/** The change a built-in rule (a missing package, say) would make for an error, before TeX has checked it. */
+export function ruleFor(job: Pick<FixJob, "target" | "mainFile" | "texts" | "files">): Proposal | null {
   const others = Object.entries(job.texts).filter(([path]) => path !== job.mainFile).map(([, text]) => text);
   const target = job.target;
-  const rule = ruleFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
+  return ruleFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
     ?? tikzLibraryFix(target, job.mainFile, job.texts[job.mainFile] ?? "", others)
     ?? documentFix(target, job.mainFile, job.texts)
     ?? structureFix(target, target.file ? job.texts[target.file] : undefined)
     ?? braceFix(target, target.file ? job.texts[target.file] : undefined)
     ?? missingFileFix(target, target.file ? job.texts[target.file] : undefined, job.files ?? [], job.mainFile, Object.values(job.texts));
+}
+
+/** A fix from the built-in rules, if one applies and TeX agrees. */
+export async function ruleStep(job: FixJob): Promise<Found | null> {
+  const rule = ruleFor(job);
   if (!rule) return null;
   const verdict = await check(job, rule, 0);
   // A new error after it (say, an image file that's missing) is a separate problem: still offer it.

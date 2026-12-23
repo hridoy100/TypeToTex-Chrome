@@ -1,9 +1,11 @@
 // Settings for the language model behind AI Fix. Kept apart from api.ts so the
 // browser backend can use the defaults without importing api.ts.
 
-export type AiProvider = "auto" | "chrome" | "webllm" | "server" | "off";
+export type AiProvider = "auto" | "chrome" | "webllm" | "server";
 
 export interface AiSettings {
+  /** The switch for everything that uses a model. */
+  enabled: boolean;
   /** auto: Chrome's built-in model when there is one, else the downloaded model. */
   provider: AiProvider;
   /** Model run in the browser with WebGPU (a WebLLM model id). */
@@ -24,6 +26,7 @@ export interface AiSettings {
 }
 
 export const DEFAULT_AI: AiSettings = {
+  enabled: true,
   provider: "auto",
   model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC",
   serverUrl: "http://localhost:11434/v1",
@@ -33,3 +36,9 @@ export const DEFAULT_AI: AiSettings = {
   figureNotes: true,
   suggestions: true,
 };
+
+/** Saved settings with what's new since. "Off" used to be one of the models to choose from. */
+export function upgradeAi(saved: Partial<Omit<AiSettings, "provider">> & { provider?: string } = {}): AiSettings {
+  const ai = { ...DEFAULT_AI, ...saved };
+  return (ai.provider === "off" ? { ...ai, provider: DEFAULT_AI.provider, enabled: false } : ai) as AiSettings;
+}

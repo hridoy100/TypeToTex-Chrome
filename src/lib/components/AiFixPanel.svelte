@@ -2,6 +2,7 @@
   // What AI Fix is doing for one error, and the change it proposes.
   import Icon from "./Icon.svelte";
   import { app } from "../store.svelte";
+  import { aiOn, fixName } from "../ai/on";
   import { assistant, type FixState } from "../ai/assistant.svelte";
   import type { Diagnostic } from "../api";
 
@@ -19,7 +20,7 @@
   const percent = $derived(s.progress === null ? null : Math.round(s.progress * 100));
 </script>
 
-<div class="panel" role="region" aria-label={describing ? "Figure description" : "AI Fix"}>
+<div class="panel" role="region" aria-label={describing ? "Figure description" : fixName()}>
   {#if busy}
     <div class="line">
       <span class="spinner"></span>
@@ -47,8 +48,8 @@
   {:else if s.phase === "unavailable" || s.phase === "failed"}
     <p class:bad={s.phase === "failed"}>{s.message}</p>
     <div class="actions">
-      {#if s.phase === "failed"}<button class="btn" onclick={() => assistant.fix(d)}>Try again</button>{/if}
-      <button class="btn" onclick={() => app.openSettings()}>AI settings…</button>
+      {#if aiOn() && s.phase === "failed"}<button class="btn" onclick={() => assistant.fix(d)}>Try again</button>{/if}
+      {#if aiOn()}<button class="btn" onclick={() => app.openSettings()}>AI settings…</button>{/if}
       <button class="btn" onclick={() => assistant.dismiss(d)}>Close</button>
     </div>
   {:else if s.phase === "done" && s.proposal && s.verdict}

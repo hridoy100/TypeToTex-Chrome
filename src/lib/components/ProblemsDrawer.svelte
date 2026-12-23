@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { app } from "../store.svelte";
+  import { aiOn, fixName } from "../ai/on";
   import type { Diagnostic } from "../api";
   import AiFixPanel from "./AiFixPanel.svelte";
   import { assistant } from "../ai/assistant.svelte";
@@ -17,6 +19,11 @@
   // Open the drawer by itself when a build fails, so errors are never hidden.
   $effect(() => {
     if (app.outcome && !app.outcome.ok && !app.outcome.cancelled) open = true;
+  });
+
+  $effect(() => {
+    const found = app.outcome?.diagnostics ?? [];
+    if (!aiOn()) untrack(() => void assistant.look(found));
   });
 
   function go(d: Diagnostic) {
@@ -66,7 +73,7 @@
                     {#if assistant.describes(d)}
                       <button class="ai" aria-label="Describe" title="Draft a description of this figure with a language model on this computer, for you to check" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">Describe</span></button>
                     {:else}
-                      <button class="ai" aria-label="AI Fix" title="Find a fix with a language model on this computer, checked by compiling" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">AI Fix</span></button>
+                      <button class="ai" aria-label={fixName()} title={aiOn() ? "Find a fix with a language model on this computer, checked by compiling" : "Look for a known fix, checked by compiling"} onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">{fixName()}</span></button>
                     {/if}
                   {/if}
                 </div>

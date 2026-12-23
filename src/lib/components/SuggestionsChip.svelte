@@ -4,7 +4,7 @@
   import { suggestions as s } from "../ai/suggestions.svelte";
   import Icon from "./Icon.svelte";
 
-  const wanted = $derived(app.settings.ai.suggestions && app.settings.ai.provider !== "off" && !!app.active?.endsWith(".tex"));
+  const wanted = $derived(app.settings.ai.suggestions && !!app.active?.endsWith(".tex"));
   $effect(() => {
     // Look again when the choice of model changes.
     void [app.settings.ai.provider, app.settings.ai.model, app.settings.ai.serverUrl, app.settings.ai.serverModel, app.settings.ai.visionModel];

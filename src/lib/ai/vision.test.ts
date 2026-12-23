@@ -1,6 +1,7 @@
 import { Qwen2_5_VLForConditionalGeneration, Tensor } from "@huggingface/transformers";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_AI } from "./settings";
+import { pickAnswerer, pickModel, pickVisionModel, pickWriter } from "./models";
+import { DEFAULT_AI, upgradeAi } from "./settings";
 import { DEFAULT_VISION_MODEL, keptVisionModel, mendPositions, VISION_MODELS } from "./vision";
 
 // The library's own code, without a model: which place does it give the words of an answer?
@@ -38,5 +39,20 @@ describe("the picture model after an update", () => {
     expect(await kept(old, false)).toBe(DEFAULT_VISION_MODEL);
     expect(await kept(DEFAULT_VISION_MODEL, false)).toBe(DEFAULT_VISION_MODEL);
     expect(await kept("someone/a-model-no-longer-offered", true)).toBe(DEFAULT_VISION_MODEL);
+  });
+});
+
+describe("the AI switch", () => {
+  it("is on for new and earlier settings, and off for those with the model set to Off", () => {
+    expect(upgradeAi().enabled).toBe(true);
+    expect(upgradeAi({ provider: "server", serverModel: "mine" })).toMatchObject({ enabled: true, provider: "server", serverModel: "mine" });
+    expect(upgradeAi({ provider: "off", suggestions: false })).toMatchObject({ enabled: false, provider: "auto", suggestions: false });
+    expect(upgradeAi({ provider: "webllm", enabled: false })).toMatchObject({ enabled: false, provider: "webllm" });
+  });
+  it("gives no model to anything while it's off", async () => {
+    for (const provider of ["auto", "chrome", "webllm", "server"] as const) {
+      const off = { ...DEFAULT_AI, provider, enabled: false };
+      expect(await Promise.all([pickModel(off), pickVisionModel(off), pickWriter(off), pickAnswerer(off)])).toEqual([null, null, null, null]);
+    }
   });
 });

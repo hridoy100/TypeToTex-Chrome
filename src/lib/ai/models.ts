@@ -9,7 +9,7 @@
 //
 // All three keep the document on the user's computer.
 import type { AiProvider, AiSettings } from "./settings";
-import { VISION_MODELS, browserVisionModel, deleteVisionModel, visionModelDownloaded, visionModelSize } from "./vision";
+import { VISION_MODELS, browserVisionModel, deleteVisionModel, releaseVisionModel, visionModelDownloaded, visionModelSize } from "./vision";
 
 export interface Turn {
   role: "user" | "assistant";
@@ -50,7 +50,7 @@ export type Readiness =
   | { state: "unavailable"; reason: string };
 
 export interface Model {
-  id: Exclude<AiProvider, "auto" | "off">;
+  id: Exclude<AiProvider, "auto">;
   name: string;
   readiness(): Promise<Readiness>;
   /** Download or load the model. `progress` gets 0..1 when known. */
@@ -249,6 +249,13 @@ export async function deleteDownloaded(id: string) {
   else await deleteBrowserModel(id);
 }
 
+/** Take the models off the GPU, once they've stopped; what's downloaded stays. */
+export async function releaseModels() {
+  const before = engine;
+  engine = null;
+  await Promise.all([before?.engine.then((e) => e.unload()).catch(() => {}), releaseVisionModel()]);
+}
+
 /** Remove a downloaded browser model from the cache. */
 export async function deleteBrowserModel(model: string) {
   if (engine?.id === model) {
@@ -369,7 +376,6 @@ function serverModel(url: string, model: string): Model {
 
 export function modelFor(s: AiSettings, provider: AiProvider = s.provider): Model | null {
   switch (provider) {
-    case "off": return null;
     case "chrome": return chromeModel;
     case "webllm": return webllmModel(s.model);
     case "server": return serverModel(s.serverUrl, s.serverModel);
@@ -383,7 +389,7 @@ export function modelFor(s: AiSettings, provider: AiProvider = s.provider): Mode
  * model, which may or may not see images.
  */
 export async function pickVisionModel(s: AiSettings): Promise<Model | null> {
-  if (s.provider === "off") return null;
+  if (!s.enabled) return null;
   if (s.provider === "server") return serverModel(s.serverUrl, s.serverVisionModel || s.serverModel);
   if (s.provider === "chrome") return chromeVisionModel;
   const own = browserVisionModel(s.visionModel);
@@ -401,6 +407,7 @@ const isReady = async (m: Model) => (await m.readiness().catch(() => null))?.sta
  * neither is, Chrome's own when it can be had.
  */
 export async function pickModel(s: AiSettings): Promise<Model | null> {
+  if (!s.enabled) return null;
   if (s.provider !== "auto") return modelFor(s);
   const builtIn = await chromeModel.readiness();
   if (builtIn.state === "ready") return chromeModel;
@@ -424,6 +431,7 @@ export async function pickWriter(s: AiSettings): Promise<Model | null> {
  * browser ones and made for talking rather than code, so it goes first when it's there.
  */
 export async function pickAnswerer(s: AiSettings): Promise<Model | null> {
+  if (!s.enabled) return null;
   if (s.provider === "auto" && (await chromeModel.readiness()).state === "ready") return chromeModel;
   if (s.provider === "auto" || s.provider === "webllm") {
     const vision = browserVisionModel(s.visionModel);

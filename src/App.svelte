@@ -28,6 +28,10 @@
   import FileViewer from "./lib/components/FileViewer.svelte";
   import { viewKind } from "./lib/paths";
   import { app } from "./lib/store.svelte";
+  import { aiOn } from "./lib/ai/on";
+  import { assistant } from "./lib/ai/assistant.svelte";
+  import { releaseModels } from "./lib/ai/models";
+  import { suggestions } from "./lib/ai/suggestions.svelte";
   import { onProjectChanged, pickFolder } from "./lib/api";
 
   import { editorThemes, TYPETOTEX_THEME } from "./lib/editor/themes";
@@ -93,9 +97,11 @@
       list.push(
         { id: "files", title: "Show files", run: () => { railOpen = true; railTab = "files"; } },
         { id: "outline", title: "Show outline", run: () => { railOpen = true; railTab = "outline"; } },
-        { id: "chat", title: "Chat with the AI about the document", hint: "Ctrl ⇧ E", run: () => chat.open() },
-        { id: "ask-project", title: "Ask about the whole project", run: () => chat.open("project") },
-        { id: "ask-figure", title: "Ask about a figure (for screen readers too)", run: () => void chat.openFigure() },
+        ...(aiOn() ? [
+          { id: "chat", title: "Chat with the AI about the document", hint: "Ctrl ⇧ E", run: () => chat.open() },
+          { id: "ask-project", title: "Ask about the whole project", run: () => chat.open("project") },
+          { id: "ask-figure", title: "Ask about a figure (for screen readers too)", run: () => void chat.openFigure() },
+        ] : []),
         ...LAYOUTS.map((l) => ({
           id: "layout:" + l.id,
           title: `Layout: ${l.name}`,
@@ -115,8 +121,8 @@
       );
       if (app.active?.endsWith(".tex")) {
         const path = app.active;
-        list.push({ id: "writing", title: "Improve writing: fix grammar, make clearer or shorten", hint: "Ctrl ⇧ G", run: () => writing.open(path) });
-        list.push({ id: "picture", title: "Table or formula from a picture", run: () => pictures.open(path) });
+        if (aiOn()) list.push({ id: "writing", title: "Improve writing: fix grammar, make clearer or shorten", hint: "Ctrl ⇧ G", run: () => writing.open(path) });
+        list.push({ id: "picture", title: aiOn() ? "Table or formula from a picture" : "Insert a picture", run: () => pictures.open(path) });
         list.push({ id: "table", title: "Improve the table at the cursor", run: () => tables.open(path, app.cursorLine) });
         list.push({ id: "resize", title: "Resize the figure, table or selection", run: () => resizer.open(path) });
         list.push({ id: "move-part", title: "Move the figure, table or selection to another file", run: () => mover.open(path) });
@@ -133,6 +139,18 @@
   // The chat has sentences and code to show, so it keeps a wider size of its own.
   let chatWidth = $state(Math.min(620, Math.max(240, Number(localStorage.getItem("typetotex.chatWidth")) || 340)));
   $effect(() => localStorage.setItem("typetotex.chatWidth", String(chatWidth)));
+  // Turning the AI features off stops what they're doing and frees the memory models take.
+  $effect(() => {
+    if (aiOn()) return;
+    untrack(() => {
+      if (railTab === "chat") railTab = "files";
+      chat.run.stop();
+      suggestions.setup.stop();
+      writing.close();
+      assistant.clear();
+      void releaseModels();
+    });
+  });
   let chatAsks = 0;
   $effect(() => {
     if (chat.asks === chatAsks) return;
@@ -261,7 +279,7 @@
     if (e.key.toLowerCase() === "k" || (e.shiftKey && e.key.toLowerCase() === "p")) {
       e.preventDefault();
       paletteOpen = !paletteOpen;
-    } else if (e.shiftKey && e.key.toLowerCase() === "e" && app.project) {
+    } else if (aiOn() && e.shiftKey && e.key.toLowerCase() === "e" && app.project) {
       e.preventDefault();
       chat.open();
     } else if (e.key.toLowerCase() === "o") {
@@ -298,7 +316,7 @@
         <button class="act" aria-label={railOpen ? "Hide side panel" : "Show side panel"} title="{railOpen ? 'Hide' : 'Show'} side panel (Ctrl+\)" onclick={() => (railOpen = !railOpen)}><Icon name="menu" size={18} /></button>
         <button class="act" class:on={railOpen && railTab === "files"} aria-label="Files" title="Files" aria-pressed={railOpen && railTab === "files"} onclick={() => showPanel("files")}><Icon name="files" size={18} /></button>
         <button class="act" class:on={railOpen && railTab === "outline"} aria-label="Outline" title="Outline" aria-pressed={railOpen && railTab === "outline"} onclick={() => showPanel("outline")}><Icon name="outline" size={18} /></button>
-        <button class="act" class:on={railOpen && railTab === "chat"} aria-label="Chat" title="Chat with the AI (Ctrl+Shift+E)" aria-pressed={railOpen && railTab === "chat"} onclick={() => (railOpen && railTab === "chat" ? showPanel("chat") : chat.open())}><Icon name="chat" size={18} /></button>
+        {#if aiOn()}<button class="act" class:on={railOpen && railTab === "chat"} aria-label="Chat" title="Chat with the AI (Ctrl+Shift+E)" aria-pressed={railOpen && railTab === "chat"} onclick={() => (railOpen && railTab === "chat" ? showPanel("chat") : chat.open())}><Icon name="chat" size={18} /></button>{/if}
         <button class="act" aria-label="Search" title="Search commands and files (Ctrl+K)" onclick={() => (paletteOpen = true)}><Icon name="search" size={18} /></button>
         <span class="grow"></span>
         <button class="act" aria-label="Settings" title="Settings (Ctrl+,)" onclick={() => (settingsOpen = true)}><Icon name="gear" size={18} /></button>
@@ -312,7 +330,7 @@
           <Tabs />
           <div class="editor-host">
             <Editor />
-            <SuggestionsChip />
+            {#if aiOn()}<SuggestionsChip />{/if}
             {#if app.active && viewKind(app.active)}<FileViewer path={app.active} />{/if}
             {#if !app.active}<p class="empty">Pick a file on the left to start writing.</p>{/if}
           </div>
@@ -358,7 +376,7 @@
 <BlockSheets />
 <PictureSheet />
 <ConvertSheet />
-<WritingSheet />
+{#if aiOn()}<WritingSheet />{/if}
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; }

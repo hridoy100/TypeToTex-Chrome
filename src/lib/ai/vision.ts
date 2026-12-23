@@ -252,6 +252,9 @@ function inLine<T>(work: () => Promise<T>): Promise<T> {
   return turn;
 }
 
+/** Take the model off the GPU after the answer it's on. */
+export const releaseVisionModel = () => inLine(unload);
+
 type Tensor = import("@huggingface/transformers").Tensor;
 type Positions = { _get_text_only_rope_index?: (ids: Tensor, mask?: Tensor) => [Tensor, Tensor] };
 

@@ -1,7 +1,7 @@
 // Turns the web build in dist-extension/ into a browser extension: adds the
 // manifest (with the app's version), the background script, icons and the
 // TeX engine from vendor/busytex, then zips it.
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { EXTRA_PACK, FILES } from "./busytex-files.mjs";
 
@@ -25,6 +25,8 @@ if (process.argv.includes("--no-zip")) {
   process.exit(0);
 }
 try {
+  // zip adds to a file that's there, which would keep every earlier build's files.
+  rmSync("TypeToTeX-Extension.zip", { force: true });
   execFileSync("zip", ["-qr", "../TypeToTeX-Extension.zip", "."], { cwd: out });
   console.log(`Built ${out}/ and TypeToTeX-Extension.zip (version ${version})`);
 } catch {
