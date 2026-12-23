@@ -20,7 +20,11 @@ This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy10
 
 ## See it in action
 
-https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
+**Ask the chart** (2 min 19 s, with captions; it starts muted, so turn the sound on). A blind researcher checks a co-author's claim about a chart before their paper goes out. Then: figure descriptions, autocomplete, AI Fix, tables from pictures, and tidier writing.
+
+https://github.com/user-attachments/assets/a4347747-8be5-4370-81bf-1353e1db237f
+
+<sub>The app is real; the AI's answers in the video are examples, and real ones can be wrong. The people are examples too, and their voices are computer-made. [Read the script](docs/ai-demo-script.md), or see [how often the answers were right](#ask-about-a-figure).</sub>
 
 ## What it does
 
@@ -44,6 +48,8 @@ https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 ## In online LaTeX editors: compile in your browser
 
 With TypeToTeX installed, projects in a supported online LaTeX editor get a **TypeToTeX** button next to **Recompile**. Click it, and TypeToTeX compiles the project on your own computer, in your browser, and shows the PDF on top of the editor's PDF pane. That helps with large projects that don't finish compiling online: when that happens, the button reads **Compile with TypeToTeX**. You keep editing online, with your collaborators, as usual.
+
+https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
 
 The panel is built to feel like part of the editor:
 
