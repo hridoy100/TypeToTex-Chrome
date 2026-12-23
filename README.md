@@ -110,10 +110,15 @@ The other two columns go only by what each extension's own page says; "not state
 
 ## Install
 
-1. Download [TypeToTeX-Extension.zip](https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip) and unzip it, or build it yourself (below). Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Web-Extension/releases).
-2. Open your browser's extensions page (`chrome://extensions`, `edge://extensions` or `brave://extensions`), turn on **Developer mode**, and choose **Load unpacked**.
-3. Pick the unzipped folder (the one with `manifest.json`).
-4. Click the TypeToTeX button in the toolbar.
+> [!NOTE]
+> There's **no app or TeX to install**: TeX comes with the extension. You load the extension from a folder, which needs your browser's **Developer mode**.
+
+<p align="center"><img src="docs/extension-install.png" alt="Four steps: unzip TypeToTeX-Extension.zip; at chrome://extensions turn on Developer mode; click Load unpacked and pick the unzipped folder; click the TypeToTeX toolbar button. If the button isn't there, click the puzzle piece in the toolbar, then the pin next to TypeToTeX" width="900"></p>
+
+1. Download [TypeToTeX-Extension.zip](https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip) and unzip it, or build it yourself (below). Keep the folder where it is: the browser runs the extension from there. Every version is listed under [Releases](https://github.com/hridoy100/TypeToTex-Web-Extension/releases).
+2. Open your browser's extensions page (`chrome://extensions`, `edge://extensions` or `brave://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and pick the unzipped folder (the one with `manifest.json`).
+4. Click the TypeToTeX button in the toolbar. If you don't see it in Chrome, click the puzzle piece, then the pin next to TypeToTeX.
 
 It works in Chrome, Edge, Brave and other Chromium-based browsers, version 122 or later. Firefox and Safari aren't supported yet. The download is about 150 MB and takes about 270 MB unzipped, most of it TeX Live. AI models aren't part of it: each is downloaded (0.9 to 3 GB) only after you agree.
 
