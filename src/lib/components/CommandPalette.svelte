@@ -32,6 +32,13 @@
     return fuzzyFilter(query, all, (a) => a.title, 40);
   });
 
+  let list: HTMLUListElement | undefined = $state();
+  /** What had the keyboard before, to give it back. */
+  let before: HTMLElement | null = null;
+
+  $effect.pre(() => {
+    if (open) before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  });
   $effect(() => {
     if (open) {
       query = "";
@@ -39,6 +46,14 @@
       queueMicrotask(() => input?.focus());
     }
   });
+  $effect(() => {
+    list?.children[selected]?.scrollIntoView({ block: "nearest" });
+  });
+
+  function close() {
+    open = false;
+    before?.focus({ preventScroll: true });
+  }
 
   $effect(() => {
     void query;
@@ -47,7 +62,7 @@
 
   function choose(a: Action | undefined) {
     if (!a) return;
-    open = false;
+    close();
     a.run();
   }
 
@@ -55,27 +70,30 @@
     if (e.key === "ArrowDown") { e.preventDefault(); selected = Math.min(items.length - 1, selected + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); selected = Math.max(0, selected - 1); }
     else if (e.key === "Enter") { e.preventDefault(); choose(items[selected]); }
-    else if (e.key === "Escape") { e.preventDefault(); open = false; }
+    else if (e.key === "Escape") { e.preventDefault(); close(); }
+    // The box is all there is to stop at: the arrows go through the list.
+    else if (e.key === "Tab") e.preventDefault();
   }
 </script>
 
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="scrim" role="presentation" onclick={() => (open = false)}>
-    <div class="palette" role="dialog" tabindex="-1" aria-label="Command palette" onclick={(e) => e.stopPropagation()}>
-      <input bind:this={input} bind:value={query} onkeydown={onKey} placeholder="Type a command or file name…" spellcheck="false" />
-      <ul role="listbox">
+  <div class="scrim" role="presentation" onclick={close}>
+    <div class="palette" role="dialog" aria-modal="true" tabindex="-1" aria-label="Command palette" onclick={(e) => e.stopPropagation()}>
+      <!-- The keyboard stays in the box; aria-activedescendant tells a screen reader which command is chosen. -->
+      <input bind:this={input} bind:value={query} onkeydown={onKey} placeholder="Type a command or file name…" spellcheck="false" autocomplete="off"
+        role="combobox" aria-label="Command or file name" aria-autocomplete="list" aria-expanded="true" aria-controls="palette-list"
+        aria-activedescendant={items.length ? `palette-${selected}` : undefined} />
+      <ul bind:this={list} id="palette-list" role="listbox" aria-label="Commands and files">
         {#each items as item, i (item.id)}
-          <li role="option" aria-selected={i === selected}>
-            <button class:sel={i === selected} onmouseenter={() => (selected = i)} onclick={() => choose(item)}>
-              <span>{item.title}</span>
-              {#if item.hint}<kbd>{item.hint}</kbd>{/if}
-            </button>
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <li id="palette-{i}" role="option" aria-selected={i === selected} class:sel={i === selected} onmousemove={() => (selected = i)} onclick={() => choose(item)}>
+            <span>{item.title}</span>
+            {#if item.hint}<kbd>{item.hint}</kbd>{/if}
           </li>
-        {:else}
-          <li class="none">Nothing matches.</li>
         {/each}
       </ul>
+      <div role="status">{#if !items.length}<p class="none">Nothing matches.</p>{/if}</div>
     </div>
   </div>
 {/if}
@@ -91,8 +109,8 @@
     font: 17px var(--font-display); padding: 16px 18px; outline: none;
   }
   ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }
-  button { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 8px 12px; border-radius: 7px; text-align: left; }
-  button.sel { background: var(--accent-soft); }
+  li { cursor: pointer; display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 8px 12px; border-radius: 7px; text-align: left; }
+  li.sel { background: var(--accent-soft); }
   kbd { border: 0; font-family: var(--font-ui); }
-  .none { padding: 10px 12px; color: var(--ink-faint); }
+  .none { margin: 0; padding: 4px 18px 14px; color: var(--ink-faint); }
 </style>

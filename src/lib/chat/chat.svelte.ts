@@ -6,7 +6,7 @@ import { mentions } from "../ai/describe";
 import { imageOf } from "../ai/figureFiles";
 import { pickAnswerer, pickVisionModel, pickWriter } from "../ai/models";
 import { ASK_SYSTEM, aboutHere, askPrompt, checkAnswer, sourceOf, type Source } from "../project/answer";
-import { DOUBTED, FIGURE_SYSTEM, SHOWN_SYSTEM, declines, figureAsked, figurePrompt, isShown, spoken, unprinted, type FigureFacts } from "../project/figureAsk";
+import { DOUBTED, FIGURE_SYSTEM, SHOWN_SYSTEM, declines, figureAsked, figurePrompt, isShown, numbersNote, spoken, unprinted, type FigureFacts } from "../project/figureAsk";
 import { readProject, type Passage, type ProjectMap } from "../project/map";
 import { Search } from "../project/search";
 import { ModelRun } from "../ai/run.svelte";
@@ -27,6 +27,8 @@ export interface Message {
   sources?: Source[];
   /** What to be careful about in an answer. */
   care?: string;
+  /** The model that wrote an answer. */
+  model?: string;
 }
 
 /** What a question is about: chosen by its words, the project, the text at the cursor, nothing, or a figure by its place. */
@@ -155,7 +157,7 @@ class Chat {
       else if (!checked.absent && !checked.sources.length) message.care = "This answer couldn't be matched to a place in your project. Check it.";
     } else message.text = reply;
     const links = message.sources?.length ? ` From ${message.sources.map((s) => `${s.name}, ${s.file} line ${s.line}`).join("; ")}.` : "";
-    this.announced = `Answer: ${spoken(message.text)}${links}${message.care ? ` Note: ${message.care}` : ""}`;
+    this.announced = `Answer: ${spoken(message.text)}${links}${message.care ? ` Note: ${message.care}` : ""}${message.model ? ` Answered by ${message.model}.` : ""}`;
   }
 
   private async answerFigure(plan: Extract<Plan, { kind: "figure" }>, download: boolean) {
@@ -175,15 +177,15 @@ class Chat {
     const show = this.shower();
     const user = figurePrompt(figure, question, facts);
     await this.run.use(look ? pickVisionModel : pickAnswerer, async (model, signal) => {
-      const reply = await model.chat({ system: FIGURE_SYSTEM, user, images: look && image ? [image] : undefined, temperature: 0, exact: true, maxTokens: 350, signal, onText: (text) => !signal.aborted && text.trim() && show(text) });
+      const reply = await model.chat({ system: FIGURE_SYSTEM, user, images: look && image ? [image] : undefined, temperature: 0, exact: true, maxTokens: 350, signal, onText: (text) => !signal.aborted && text.trim() && show(text, model.name) });
       if (signal.aborted) return;
       if (!reply.trim()) throw "The model gave no answer. Try asking in another way.";
-      const message = show(reply);
+      const message = show(reply, model.name);
       message.sources = [sourceOf(figure, 1)];
       const read = unprinted(reply, figure, question, facts);
       const notes = [
         !look && !figure.drawing ? `Answered without seeing the picture${unreadable ? ` (${unreadable} can't be opened here)` : ""}, from its caption, the text about it${words ? " and the words printed in it" : ""}.` : "",
-        read.length ? `${read.join(", ")} ${read.length === 1 ? "isn't" : "aren't"} printed in the figure or in the text about it: ${look ? "read off the picture, so only approximate" : "check it"}.` : "",
+        numbersNote(read, facts, !!figure.drawing),
       ].filter(Boolean);
       const finish = (...first: string[]) => {
         message.care = [...first, ...notes].join(" ") || undefined;
@@ -204,9 +206,9 @@ class Chat {
   /** Puts an answer into the conversation as it comes. */
   private shower() {
     let message: Message | null = null;
-    return (text: string): Message => {
+    return (text: string, model: string): Message => {
       if (!message) {
-        this.messages.push({ role: "assistant", text: "", target: this.messages.at(-1)!.target });
+        this.messages.push({ role: "assistant", text: "", model, target: this.messages.at(-1)!.target });
         message = this.messages.at(-1)!;
       }
       message.text = text;
@@ -226,12 +228,12 @@ class Chat {
       const reply = await model.chat({
         system: project ? ASK_SYSTEM : CHAT_SYSTEM, user: plan.request, history, temperature: project ? 0 : 0.2, exact: true, maxTokens: project ? 400 : 1000, signal,
         onText: (text) => {
-          if (!signal.aborted && text.trim()) show(text);
+          if (!signal.aborted && text.trim()) show(text, model.name);
         },
       });
       if (signal.aborted) return;
       if (!reply.trim()) throw "The model gave no answer. Try asking in another way.";
-      this.finish(show(reply), reply);
+      this.finish(show(reply, model.name), reply);
     }, download);
     // An answer that broke off with an error: the question can be asked again.
     if (this.run.phase === "failed" && this.messages.at(-1)?.role === "assistant") this.messages.pop();

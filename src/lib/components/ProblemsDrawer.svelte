@@ -35,6 +35,8 @@
 
 {#if app.outcome || app.building}
   <section class="drawer" class:open>
+    <!-- Outside the list, so it's heard with the list closed too. -->
+    <div class="unseen" aria-live="polite">{assistant.announced}</div>
     <button class="summary" onclick={() => (open = !open)} aria-expanded={open}>
       <span class="chev" class:open><Icon name="chevron" size={12} /></span>
       {#if app.building}
@@ -71,9 +73,9 @@
                   </button>
                   {#if assistant.canFix(d) && !fix}
                     {#if assistant.describes(d)}
-                      <button class="ai" aria-label="Describe" title="Draft a description of this figure with a language model on this computer, for you to check" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">Describe</span></button>
+                      <button class="ai" aria-label="Describe: {d.message}" title="Draft a description of this figure with a language model on this computer, for you to check" onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">Describe</span></button>
                     {:else}
-                      <button class="ai" aria-label={fixName()} title={aiOn() ? "Find a fix with a language model on this computer, checked by compiling" : "Look for a known fix, checked by compiling"} onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">{fixName()}</span></button>
+                      <button class="ai" aria-label="{fixName()}: {d.message}" title={aiOn() ? "Find a fix with a language model on this computer, checked by compiling" : "Look for a known fix, checked by compiling"} onclick={() => assistant.fix(d)}><Icon name="sparkle" size={13} /><span class="label">{fixName()}</span></button>
                     {/if}
                   {/if}
                 </div>

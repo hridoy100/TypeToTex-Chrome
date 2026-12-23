@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { declines, figureAsked, isShown, markdownTable, spoken, unprinted } from "./figureAsk";
+import { declines, figureAsked, isShown, markdownTable, numbersNote, spoken, unprinted } from "./figureAsk";
 import type { Passage } from "./map";
 import { aboutHere, askPrompt, checkAnswer } from "./answer";
 import { readProject } from "./map";
@@ -138,6 +138,13 @@ describe("answers", () => {
 describe("figure questions", () => {
   const figure: Passage = { kind: "figure", file: "a.tex", line: 1, end: 5, name: "Figure 1: Speed of 4 nodes", section: "", text: "", refers: [], label: "fig:speed" };
   const facts = { image: true, words: "0 | 50 | 100", said: ["Speed doubles to 80."] };
+  it("doesn't say a number isn't printed when the image's words can't be read", () => {
+    const seen = { image: true, words: null, said: [] };
+    expect(numbersNote(["64", "128"], seen, false)).toBe("The model read 64, 128 off the picture. The app can't read the words in this image, so it couldn't check them: they may be wrong.");
+    expect(numbersNote(["64"], { ...seen, words: "Time 0 50 100" }, false)).toBe("64 isn't printed in the figure or in the text about it: the model read it off the picture, so it may be wrong.");
+    expect(numbersNote(["64"], { ...seen, image: false }, true)).toContain("isn't in the code that draws the figure");
+    expect(numbersNote([], seen, false)).toBe("");
+  });
   it("points out numbers that aren't printed anywhere", () => {
     expect(unprinted("About 67 at 4 nodes, up to 80 of 100.", figure, "How fast?", facts)).toEqual(["67"]);
   });

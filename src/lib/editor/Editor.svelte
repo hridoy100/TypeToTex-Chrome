@@ -137,7 +137,8 @@
         ...searchKeymap,
         ...historyKeymap,
         indentWithTab,
-        ...defaultKeymap,
+        // On a Mac these two would delete the rest of the line and split it: they're the app's (commands, open folder).
+        ...defaultKeymap.filter((b) => b.mac !== "Ctrl-k" && b.mac !== "Ctrl-o"),
       ]),
       // Observe keys even when the keymap handles them, including Enter and Backspace.
       EditorView.domEventObservers({

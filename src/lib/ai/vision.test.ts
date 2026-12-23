@@ -1,5 +1,5 @@
 import { Qwen2_5_VLForConditionalGeneration, Tensor } from "@huggingface/transformers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pickAnswerer, pickModel, pickVisionModel, pickWriter } from "./models";
 import { DEFAULT_AI, upgradeAi } from "./settings";
 import { DEFAULT_VISION_MODEL, keptVisionModel, mendPositions, VISION_MODELS } from "./vision";
@@ -29,16 +29,28 @@ describe("answers without a picture", () => {
 
 describe("the picture model after an update", () => {
   const old = VISION_MODELS.find((m) => m.name === "Qwen2.5-VL 3B")!.id;
-  const kept = (visionModel: string, there: boolean, visionPicked?: boolean) => keptVisionModel({ visionModel, visionPicked }, async () => there);
+  const kept = (visionModel: string, visionPicked?: boolean) => keptVisionModel({ visionModel, visionPicked });
   it("offers the same default everywhere", () => {
     expect(DEFAULT_AI.visionModel).toBe(DEFAULT_VISION_MODEL);
   });
-  it("keeps the older model if it's downloaded or was picked, and otherwise moves on", async () => {
-    expect(await kept(old, true)).toBe(old);
-    expect(await kept(old, false, true)).toBe(old);
-    expect(await kept(old, false)).toBe(DEFAULT_VISION_MODEL);
-    expect(await kept(DEFAULT_VISION_MODEL, false)).toBe(DEFAULT_VISION_MODEL);
-    expect(await kept("someone/a-model-no-longer-offered", true)).toBe(DEFAULT_VISION_MODEL);
+  it("is the default, unless another one was picked", () => {
+    expect(kept(old)).toBe(DEFAULT_VISION_MODEL);
+    expect(kept(old, true)).toBe(old);
+    expect(kept(DEFAULT_VISION_MODEL)).toBe(DEFAULT_VISION_MODEL);
+    expect(kept("someone/a-model-no-longer-offered", true)).toBe(DEFAULT_VISION_MODEL);
+  });
+  it("goes before Chrome's own under Automatic, except where the browser can't run it", async () => {
+    const chosen = async (gpu: boolean) => {
+      vi.stubGlobal("navigator", { ...(gpu && { gpu: { requestAdapter: async () => ({ features: new Set(["shader-f16"]) }) } }), storage: { getDirectory: async () => { throw new Error("none"); } } });
+      vi.stubGlobal("LanguageModel", { availability: async () => "available" });
+      try {
+        return (await pickVisionModel(DEFAULT_AI))?.name;
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    };
+    expect(await chosen(true)).toBe("Qwen3.5 4B");
+    expect(await chosen(false)).toBe("Chrome's built-in model");
   });
 });
 

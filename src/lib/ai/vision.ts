@@ -194,14 +194,11 @@ export async function visionModelDownloaded(id: string): Promise<boolean> {
 }
 
 /**
- * The picture model to go on with. Settings are saved whole, so those from when the 3B was the
- * only one name it whether or not it was ever used: it stays if it's downloaded or was picked.
+ * The picture model to go on with: the default, unless another was picked. Settings are saved
+ * whole, so those from when the 3B was the only one name it without anyone having chosen it.
  */
-export async function keptVisionModel(ai: { visionModel: string; visionPicked?: boolean }, downloaded = visionModelDownloaded): Promise<string> {
-  if (!VISION_MODELS.some((m) => m.id === ai.visionModel)) return DEFAULT_VISION_MODEL;
-  if (ai.visionPicked || ai.visionModel === DEFAULT_VISION_MODEL) return ai.visionModel;
-  return (await downloaded(ai.visionModel).catch(() => true)) ? ai.visionModel : DEFAULT_VISION_MODEL;
-}
+export const keptVisionModel = (ai: { visionModel: string; visionPicked?: boolean }) =>
+  ai.visionPicked && VISION_MODELS.some((m) => m.id === ai.visionModel) ? ai.visionModel : DEFAULT_VISION_MODEL;
 
 /** Bytes of the model on disk. */
 export async function visionModelSize(id: string): Promise<number> {

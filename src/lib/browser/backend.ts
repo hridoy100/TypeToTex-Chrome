@@ -51,7 +51,7 @@ async function loadSettings(): Promise<Settings> {
   const raw = store ? (await store.get("settings")).settings : JSON.parse(localStorage.getItem("typetotex.settings") ?? "null");
   const saved = (raw as Partial<Settings>) ?? {};
   const ai = upgradeAi(saved.ai);
-  return { ...DEFAULT_SETTINGS, ...saved, ai: { ...ai, visionModel: await keptVisionModel(ai) } };
+  return { ...DEFAULT_SETTINGS, ...saved, ai: { ...ai, visionModel: keptVisionModel(ai) } };
 }
 
 async function saveSettings(settings: Settings) {

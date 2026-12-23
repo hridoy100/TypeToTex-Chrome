@@ -51,6 +51,15 @@ export function unprinted(answer: string, p: Passage, question: string, facts: F
   return [...new Set(answer.replace(/^\s*\d+[.)]\s/gm, "").match(NUMBER) ?? [])].filter((n) => !known.has(Number(n.replace(/,/g, ""))));
 }
 
+/** What to say about those numbers. An image's own words can't be read, so there it's not known whether they're printed. */
+export function numbersNote(numbers: string[], facts: FigureFacts, drawn: boolean): string {
+  if (!numbers.length) return "";
+  const [list, are, them, they] = [numbers.join(", "), ...(numbers.length === 1 ? ["isn't", "it", "it"] : ["aren't", "them", "they"])];
+  if (facts.words) return `${list} ${are} printed in the figure or in the text about it: ${facts.image ? `the model read ${them} off the picture, so ${they} may be wrong` : "check before you rely on it"}.`;
+  if (facts.image) return `The model read ${list} off the picture. The app can't read the words in this image, so it couldn't check ${them}: ${they} may be wrong.`;
+  return `${list} ${are} in ${drawn ? "the code that draws the figure" : "the figure's caption"} or in the text about it: check before you rely on it.`;
+}
+
 /** Asks for a chart's data as a table, so highest, lowest and differences can be calculated instead of guessed. */
 export const TABLE_SYSTEM = "You copy the data of a chart into a Markdown table for someone who can't see it: one row for each label on the horizontal axis or each part, one column for each series, headed with its name in the legend and its unit. Read each value against the axis. Write only the table. If the picture has no data to put in a table, write only: none";
 

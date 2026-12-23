@@ -198,7 +198,8 @@ The 3B model's usual mistake is to say the project doesn't say when it does. Wro
 Made with blind and low-vision readers in mind. Choose a figure under **About**, or run **Ask about a figure** in the command palette (Ctrl+K), which picks the one at the cursor. Then ask: *What are the axes? Which line ends highest? Is there a dip?*
 
 - **What the model is given:** the picture, the words and numbers printed in it, its caption, what your text says about it, and the TikZ code if it's drawn with that. A picture needs a model that can see (below).
-- **Numbers read off the picture** are marked as approximate, to tell them from printed ones.
+- **Numbers read off the picture** are pointed out, since they may be wrong. In a PDF figure the app tells them from printed ones; in a PNG or JPG it can't read the print, and says so.
+- **Which model answered** is shown under each answer. Under Automatic, pictures go to the one chosen as **Model for pictures** (Qwen3.5 4B unless you pick another). Chrome's built-in model hasn't been measured on figures, so it looks at them only where the browser can't run that one, or when you choose it under **Model**.
 - **A second look:** after answering from a picture, the model is asked separately whether the figure has the answer at all. If it says no, the answer gets a warning. This takes about as long as the answer did; **Stop** skips it and keeps the answer.
 - **With a screen reader:** you hear the whole answer once it's finished, with its source and any warning. Each question and answer has a heading to jump to, and everything works from the keyboard.
 
@@ -233,9 +234,9 @@ Readers who use a screen reader hear a figure's description, if it has one, in p
 
   | For image figures | Download | Notes |
   |---|---|---|
-  | Chrome's built-in model | none | If Chrome lets it take images on your computer; used first under Automatic. |
+  | Chrome's built-in model | none | If Chrome lets it take images on your computer. Not measured on figures. Used when you choose it under **Model**, or under Automatic where the browser can't run the others. |
   | **Qwen3.5 4B** in the browser (default) | about 3.0 GB | The most often right about figures. Needs WebGPU; tried on a Mac with 16 GB of memory. Run with [Transformers.js](https://github.com/huggingface/transformers.js). |
-  | Qwen2.5-VL 3B in the browser | about 2.6 GB | Makes up answers about figures much more often. Its licence doesn't allow commercial use. If you had already downloaded it, it stays your model until you pick another. |
+  | Qwen2.5-VL 3B in the browser | about 2.6 GB | Makes up answers about figures much more often. Its licence doesn't allow commercial use. Used only if you pick it. |
   | A vision model in LM Studio or Ollama | in your server | Such as `qwen2.5-vl-3b-instruct`, `gemma-3-4b-it` or `moondream`. Enter it under **Vision model name** in Settings; AI Fix keeps using your other model. |
 
   Choose under **Model for pictures** in Settings → AI. A browser model downloads only when you first describe an image, after you agree.

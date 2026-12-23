@@ -1,9 +1,11 @@
 <script lang="ts">
   // What AI Fix is doing for one error, and the change it proposes.
+  import { onMount, tick } from "svelte";
   import Icon from "./Icon.svelte";
   import { app } from "../store.svelte";
   import { aiOn, fixName } from "../ai/on";
   import { assistant, type FixState } from "../ai/assistant.svelte";
+  import { verdictText } from "../ai/announce";
   import type { Diagnostic } from "../api";
 
   let { d, s }: { d: Diagnostic; s: FixState } = $props();
@@ -18,9 +20,30 @@
     : "",
   );
   const percent = $derived(s.progress === null ? null : Math.round(s.progress * 100));
+
+  // The button that was pressed goes away, here and with each step, and would leave the keyboard
+  // nowhere. Keep it in the panel, and give it back to the problem's button at the end.
+  let panel: HTMLDivElement;
+  const nowhere = () => document.activeElement === document.body || !document.activeElement;
+  let within = false;
+  onMount(() => {
+    const row = panel.closest("li");
+    if (s.phase === "starting" && nowhere()) panel.focus({ preventScroll: true });
+    return () => void tick().then(() => {
+      if (nowhere()) row?.querySelector<HTMLElement>(".ai")?.focus({ preventScroll: true });
+    });
+  });
+  $effect.pre(() => {
+    void s.phase;
+    within = !!panel?.contains(document.activeElement);
+  });
+  $effect(() => {
+    void s.phase;
+    if (within && nowhere()) panel.focus({ preventScroll: true });
+  });
 </script>
 
-<div class="panel" role="region" aria-label={describing ? "Figure description" : fixName()}>
+<div bind:this={panel} class="panel" role="region" tabindex="-1" aria-label={describing ? "Figure description" : fixName()}>
   {#if busy}
     <div class="line">
       <span class="spinner"></span>
@@ -56,27 +79,19 @@
     {@const p = s.proposal}
     {@const v = s.verdict}
     <div class="verdict {v.kind}">
-      {#if describing}
-        {v.kind === "failed" ? `Not confirmed: with it, TeX reports ${v.errors[0] ? `"${v.errors[0].message}"${v.errors[0].line ? ` at line ${v.errors[0].line}` : ""}` : "a problem"}.` : v.kind === "partial" ? `The document then reports: ${v.errors[0].message}` : "Drafted by the model: read it over before applying, since you know the figure best."}
-      {:else if v.kind === "fixed"}
-        Checked: with this change the error is gone.
-      {:else if v.kind === "partial"}
-        This removes the error, but TeX then reports: {v.errors[0].message}
-      {:else}
-        Not confirmed: TeX still reports this error with the change.
-      {/if}
+      {verdictText(v, describing)}
     </div>
     {#if p.source !== "description"}<p class="why">{p.explanation}</p>{:else if s.note}<p class="why">{s.note}</p>{/if}
-    <div class="diff" aria-label="Proposed change">
+    <div class="diff" role="group" aria-label="Proposed change">
       {#if p.usePackage}
         <div class="where">{app.mainFile}, preamble</div>
-        <div class="add"><span class="n">+</span>\usepackage&#123;{p.usePackage}&#125;</div>
+        <div class="add"><span class="unseen">Added: </span><span class="n" aria-hidden="true">+</span>\usepackage&#123;{p.usePackage}&#125;</div>
       {/if}
       {#if p.original.length || p.replacement.length}
         <div class="where">{p.file}, line {p.start}{p.original.length > 1 ? `–${p.end}` : ""}</div>
-        {#each p.original as l, i (i)}<div class="del"><span class="n">{p.start + i}</span>{l || " "}</div>{/each}
-        {#each p.replacement as l, i (i)}<div class="add"><span class="n">+</span>{l || " "}</div>{/each}
-        {#if p.append?.length}<div class="where">{p.file}, at the end</div>{#each p.append as l, i (i)}<div class="add"><span class="n">+</span>{l}</div>{/each}{/if}
+        {#each p.original as l, i (i)}<div class="del"><span class="unseen">Removed, line </span><span class="n">{p.start + i}</span>{l || " "}</div>{/each}
+        {#each p.replacement as l, i (i)}<div class="add"><span class="unseen">Added: </span><span class="n" aria-hidden="true">+</span>{l || " "}</div>{/each}
+        {#if p.append?.length}<div class="where">{p.file}, at the end</div>{#each p.append as l, i (i)}<div class="add"><span class="unseen">Added: </span><span class="n" aria-hidden="true">+</span>{l}</div>{/each}{/if}
       {/if}
     </div>
     {#if s.other}<p class="why">Or is {p.file} part of a larger document? {s.other} is a complete one.</p>{/if}
@@ -94,6 +109,8 @@
 
 <style>
   .panel { min-width: 0; margin: 2px 8px 8px 26px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-raised, var(--paper)); display: flex; flex-direction: column; gap: 8px; }
+  .panel:focus { outline: none; }
+  .panel:focus-visible { outline: 2px solid var(--accent); }
   p { margin: 0; color: var(--ink-soft); }
   p.bad { color: var(--danger); }
   code { font: 12px var(--font-mono); }

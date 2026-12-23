@@ -384,8 +384,8 @@ export function modelFor(s: AiSettings, provider: AiProvider = s.provider): Mode
 }
 
 /**
- * A model that can look at images, for describing figures: Chrome's own if it can, else the
- * chosen browser vision model. With a server, its vision model if one is named, else its
+ * A model that can look at images, for figures: the chosen browser vision model, which was
+ * measured on them, or Chrome's own where the browser can't run that one. With a server, its vision model if one is named, else its
  * model, which may or may not see images.
  */
 export async function pickVisionModel(s: AiSettings): Promise<Model | null> {
@@ -394,10 +394,8 @@ export async function pickVisionModel(s: AiSettings): Promise<Model | null> {
   if (s.provider === "chrome") return chromeVisionModel;
   const own = browserVisionModel(s.visionModel);
   if (s.provider === "webllm") return own;
-  // Whichever is ready, before one that would have to be downloaded.
-  const chrome = (await chromeVisionModel.readiness()).state;
-  if (chrome === "ready") return chromeVisionModel;
-  return chrome === "unavailable" || (await isReady(own)) ? own : chromeVisionModel;
+  const cannot = async (m: Model) => (await m.readiness().catch(() => null))?.state === "unavailable";
+  return (await cannot(own)) && !(await cannot(chromeVisionModel)) ? chromeVisionModel : own;
 }
 
 const isReady = async (m: Model) => (await m.readiness().catch(() => null))?.state === "ready";

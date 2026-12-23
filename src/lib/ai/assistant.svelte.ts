@@ -3,6 +3,7 @@
 // every proposal is typeset once in memory to check it before it's offered.
 import { api, type Diagnostic } from "../api";
 import { app } from "../store.svelte";
+import { announcement } from "./announce";
 import { aiOn, fixName } from "./on";
 import { applyProposal, fixable, isWholeDocument, lacksDocument, missingFile, preambleInputs, type Proposal, type Verdict } from "./fix";
 import { describeStep, modelStep, ruleFor, ruleStep, type FixJob } from "./engine";
@@ -36,11 +37,13 @@ export interface FixState {
   attempt: number;
   /** Something to know about the proposal, such as how it was made. */
   note: string;
+  /** Whether it's a figure being described rather than an error being fixed. */
+  describing: boolean;
   /** A complete document in the project to compile in place of this file. */
   other: string | null;
 }
 
-const BLANK: FixState = { phase: "starting", progress: null, progressText: "", modelName: "", downloadSize: "", proposal: null, verdict: null, message: "", attempt: 0, note: "", other: null };
+const BLANK: FixState = { phase: "starting", progress: null, progressText: "", modelName: "", downloadSize: "", proposal: null, verdict: null, message: "", attempt: 0, note: "", describing: false, other: null };
 
 export const fixKey = (d: Diagnostic) => `${d.file ?? ""}:${d.line ?? ""}:${d.message}`;
 
@@ -48,6 +51,8 @@ const stopped = (e: unknown) => e instanceof DOMException && e.name === "AbortEr
 
 class Assistant {
   fixes = $state<Record<string, FixState>>({});
+  /** The latest step or result in words, for screen readers. */
+  announced = $state("");
   private running = new Map<string, AbortController>();
 
   canFix = (d: Diagnostic) => (aiOn() ? fixable(d) || isFigureNote(d) : !!this.known[fixKey(d)]);
@@ -91,7 +96,12 @@ class Assistant {
 
   private set(key: string, patch: Partial<FixState>) {
     const now = this.fixes[key];
-    this.fixes[key] = { ...BLANK, ...now, ...patch };
+    const next = (this.fixes[key] = { ...BLANK, ...now, ...patch });
+    if (patch.phase && patch.phase !== now?.phase) this.announce(next);
+  }
+
+  private announce(s: FixState) {
+    this.announced = announcement(s, s.describing, fixName()) ?? this.announced;
   }
 
   stop(d: Diagnostic) {
@@ -105,6 +115,7 @@ class Assistant {
     for (const control of this.running.values()) control.abort();
     this.running.clear();
     this.fixes = {};
+    this.announced = "";
   }
 
   dismiss(d: Diagnostic) {
@@ -122,12 +133,14 @@ class Assistant {
     const control = new AbortController();
     this.running.set(key, control);
     const { signal } = control;
-    this.fixes[key] = { ...BLANK };
+    this.fixes[key] = { ...BLANK, describing: isFigureNote(d) };
+    this.announce(this.fixes[key]);
     try {
       await this.find(key, d, download, signal, seeImage);
     } catch (e) {
       if (stopped(e) || signal.aborted) {
         delete this.fixes[key];
+        this.announced = "Stopped.";
         return;
       }
       this.set(key, { phase: "failed", message: errorText(e) });

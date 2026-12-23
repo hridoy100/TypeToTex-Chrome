@@ -101,6 +101,7 @@
           {/each}
           {#if m.care}<p class="care">{m.care}</p>{/if}
           {#if m.sources?.length}{@render places(m)}{/if}
+          {#if m.model}<small class="by">Answered by {m.model}</small>{/if}
         </div>
       {/if}
     {/each}
@@ -136,7 +137,6 @@
 {/snippet}
 
 <style>
-  .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .cite { min-width: 17px; margin: 0 1px; padding: 0 4px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font: 600 11px/16px var(--font-ui); vertical-align: 1px; }
   .cite:hover { background: var(--accent); color: var(--paper-raised); }
   .places { margin: 6px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
@@ -157,6 +157,7 @@
   .mine p { margin: 0; white-space: pre-wrap; }
   .mine small { color: var(--ink-soft); font-size: 11px; }
   .reply { margin-bottom: 14px; user-select: text; }
+  .by { display: block; margin-top: 4px; color: var(--ink-soft); font-size: 11px; }
   .item { display: flex; gap: 7px; }
   .item span:first-child { flex: none; color: var(--ink-soft); }
   code { padding: 1px 4px; border-radius: 4px; background: var(--paper-sunk); font: 12px var(--font-mono); }
