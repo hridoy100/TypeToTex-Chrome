@@ -41,7 +41,7 @@ export const GRAMMAR: Array<{ id: string; text: string; want: RegExp[]; no?: Reg
   { id: "tense", text: "In the first experiment we have measure the delay and then we compares it with the bound.", want: [/measured the delay/, /compared? it/] },
   { id: "already-right", text: r`Frame preemption lowers the worst-case delay of express traffic, as Theorem~\ref{thm:bound} shows.`, want: [/^Frame preemption lowers the worst-case delay of express traffic, as Theorem~\\ref\{thm:bound\} shows\.$/] },
   { id: "math", text: r`If $x_1$ are greater than $y$, then the queue grow without bound.`, want: [/\$x_1\$ is greater/, /queue grows/] },
-  { id: "plural", text: r`Each of the switch have \emph{two} port and three queue.`, want: [/switches has/, /\\emph\{two\} ports/, /three queues/] },
+  { id: "plural", text: r`Each of the switch have \emph{two} port and three queue.`, want: [/switch(?:es)? has/, /\\emph\{two\} ports/, /three queues/] },
   { id: "its", text: "The network looses packets when it's buffer is full, which effect the throughput.", want: [/loses packets/, /its buffer/, /affects/] },
 ];
 

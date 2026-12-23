@@ -104,7 +104,7 @@
         </div>
       {/if}
     {/each}
-    <ModelGate run={chat.run} purpose="The chat" working={answering ? "Answering…" : `${chat.run.name} is thinking…`} onclose={() => {}} />
+    <ModelGate run={chat.run} purpose="The chat" working={chat.checking ? "Checking the answer…" : answering ? "Answering…" : `${chat.run.name} is thinking…`} onclose={() => {}} />
   </div>
 
   <div class="ask">

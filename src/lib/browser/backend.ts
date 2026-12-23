@@ -3,6 +3,7 @@
 // builds through TeX compiled to WebAssembly, settings in chrome.storage.
 import type { BuildOutcome, Engine, OpenedProject, ProjectConfig, Settings, ToolchainStatus } from "../api";
 import { DEFAULT_AI } from "../ai/settings";
+import { keptVisionModel } from "../ai/vision";
 import { Compiler, OUT_DIR } from "./compiler";
 import { ensurePermission, Workspace } from "./fs";
 import { parseRoot, recall, remember, take } from "./handles";
@@ -49,7 +50,8 @@ async function loadSettings(): Promise<Settings> {
   const store = chromeStorage();
   const raw = store ? (await store.get("settings")).settings : JSON.parse(localStorage.getItem("typetotex.settings") ?? "null");
   const saved = (raw as Partial<Settings>) ?? {};
-  return { ...DEFAULT_SETTINGS, ...saved, ai: { ...DEFAULT_AI, ...saved.ai } };
+  const ai = { ...DEFAULT_AI, ...saved.ai };
+  return { ...DEFAULT_SETTINGS, ...saved, ai: { ...ai, visionModel: await keptVisionModel(ai) } };
 }
 
 async function saveSettings(settings: Settings) {

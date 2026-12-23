@@ -6,7 +6,7 @@ import { mentions } from "../ai/describe";
 import { imageOf } from "../ai/figureFiles";
 import { pickAnswerer, pickVisionModel, pickWriter } from "../ai/models";
 import { ASK_SYSTEM, aboutHere, askPrompt, checkAnswer, sourceOf, type Source } from "../project/answer";
-import { FIGURE_SYSTEM, figureAsked, figurePrompt, spoken, unprinted, type FigureFacts } from "../project/figureAsk";
+import { DOUBTED, FIGURE_SYSTEM, SHOWN_SYSTEM, declines, figureAsked, figurePrompt, isShown, spoken, unprinted, type FigureFacts } from "../project/figureAsk";
 import { readProject, type Passage, type ProjectMap } from "../project/map";
 import { Search } from "../project/search";
 import { ModelRun } from "../ai/run.svelte";
@@ -52,6 +52,8 @@ class Chat {
   trying = $state<string | null>(null);
   trouble = $state.raw<{ key: string; message: string; force: (() => Promise<void>) | null } | null>(null);
   run = new ModelRun();
+  /** The answer is there, and the model is taking a second look at the figure. */
+  checking = $state(false);
   private project = "";
 
   constructor() {
@@ -171,18 +173,30 @@ class Chat {
     }
     const facts: FigureFacts = { image: look, words, said };
     const show = this.shower();
+    const user = figurePrompt(figure, question, facts);
     await this.run.use(look ? pickVisionModel : pickAnswerer, async (model, signal) => {
-      const reply = await model.chat({ system: FIGURE_SYSTEM, user: figurePrompt(figure, question, facts), images: look && image ? [image] : undefined, temperature: 0, exact: true, maxTokens: 350, signal, onText: (text) => !signal.aborted && text.trim() && show(text) });
+      const reply = await model.chat({ system: FIGURE_SYSTEM, user, images: look && image ? [image] : undefined, temperature: 0, exact: true, maxTokens: 350, signal, onText: (text) => !signal.aborted && text.trim() && show(text) });
       if (signal.aborted) return;
       if (!reply.trim()) throw "The model gave no answer. Try asking in another way.";
       const message = show(reply);
       message.sources = [sourceOf(figure, 1)];
       const read = unprinted(reply, figure, question, facts);
-      message.care = [
+      const notes = [
         !look && !figure.drawing ? `Answered without seeing the picture${unreadable ? ` (${unreadable} can't be opened here)` : ""}, from its caption, the text about it${words ? " and the words printed in it" : ""}.` : "",
         read.length ? `${read.join(", ")} ${read.length === 1 ? "isn't" : "aren't"} printed in the figure or in the text about it: ${look ? "read off the picture, so only approximate" : "check it"}.` : "",
-      ].filter(Boolean).join(" ") || undefined;
-      this.finish(message, reply);
+      ].filter(Boolean);
+      const finish = (...first: string[]) => {
+        message.care = [...first, ...notes].join(" ") || undefined;
+        this.finish(message, reply);
+      };
+      if (!look || !image || declines(reply)) return finish();
+      // Asked whether the figure has the answer at all, a small model admits what it doesn't when it answers.
+      message.care = ["Not checked yet: the model is taking a second look at the figure.", ...notes].join(" ");
+      this.checking = true;
+      const said = await model.chat({ system: SHOWN_SYSTEM, user, images: [image], temperature: 0, exact: true, maxTokens: 60, signal }).catch(() => null).finally(() => (this.checking = false));
+      if (said !== null && !signal.aborted) return finish(...(isShown(said) ? [] : [DOUBTED]));
+      // Stopped or failed: the answer stays, unless the conversation has moved on.
+      if (this.messages.at(-1) === message) finish("This answer wasn't checked against the figure a second time.");
     }, download);
     if (this.run.phase === "failed" && this.messages.at(-1)?.role === "assistant") this.messages.pop();
   }

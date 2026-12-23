@@ -1,6 +1,7 @@
 import { Qwen2_5_VLForConditionalGeneration, Tensor } from "@huggingface/transformers";
 import { describe, expect, it } from "vitest";
-import { mendPositions } from "./vision";
+import { DEFAULT_AI } from "./settings";
+import { DEFAULT_VISION_MODEL, keptVisionModel, mendPositions, VISION_MODELS } from "./vision";
 
 // The library's own code, without a model: which place does it give the words of an answer?
 describe("answers without a picture", () => {
@@ -22,5 +23,20 @@ describe("answers without a picture", () => {
   });
   it("needs mending: when this fails, the library is corrected and mendPositions can go", () => {
     expect(places(false, 900).answer[0]).toBe(2700);
+  });
+});
+
+describe("the picture model after an update", () => {
+  const old = VISION_MODELS.find((m) => m.name === "Qwen2.5-VL 3B")!.id;
+  const kept = (visionModel: string, there: boolean, visionPicked?: boolean) => keptVisionModel({ visionModel, visionPicked }, async () => there);
+  it("offers the same default everywhere", () => {
+    expect(DEFAULT_AI.visionModel).toBe(DEFAULT_VISION_MODEL);
+  });
+  it("keeps the older model if it's downloaded or was picked, and otherwise moves on", async () => {
+    expect(await kept(old, true)).toBe(old);
+    expect(await kept(old, false, true)).toBe(old);
+    expect(await kept(old, false)).toBe(DEFAULT_VISION_MODEL);
+    expect(await kept(DEFAULT_VISION_MODEL, false)).toBe(DEFAULT_VISION_MODEL);
+    expect(await kept("someone/a-model-no-longer-offered", true)).toBe(DEFAULT_VISION_MODEL);
   });
 });

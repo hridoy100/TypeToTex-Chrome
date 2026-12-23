@@ -94,7 +94,7 @@ interface Raw { text: string; rows: number; cols: number; title: boolean }
 function layOut(raw: Raw[][], notes: string[], cut: boolean): Reading | null {
   raw = raw.filter((r) => r.length);
   if (!raw.length) return null;
-  const taken: boolean[][] = raw.map(() => []);
+  let taken: boolean[][] = raw.map(() => []);
   const cells: Cell[] = [];
   raw.forEach((line, row) => {
     let col = 0;
@@ -106,6 +106,15 @@ function layOut(raw: Raw[][], notes: string[], cut: boolean): Reading | null {
       col += c.cols;
     }
   });
+  // A column that every row only passes through, because the cell before it is marked as joined
+  // in all of them, isn't there in the picture.
+  const width = Math.max(...taken.map((t) => t.length));
+  const real = Array.from({ length: width }, (_, k) => cells.some((c) => c.col === k) || taken.some((t) => !t[k]));
+  if (real.includes(false)) {
+    const place = (k: number) => real.slice(0, k).filter(Boolean).length;
+    for (const c of cells) [c.col, c.cols] = [place(c.col), place(c.col + c.cols) - place(c.col)];
+    taken = taken.map((t) => Array.from({ length: width }, (_, k) => !!t[k]).filter((_, k) => real[k]));
+  }
   const cols = Math.max(...taken.map((t) => t.length));
   const short = taken.flatMap((t, i) => (Array.from({ length: cols }, (_, k) => t[k]).some((x) => !x) ? [i + 1] : []));
   if (short.length) notes.push(`Row ${short.slice(0, 4).join(", ")}${short.length > 4 ? "…" : ""} came out shorter than the others: check that its values are under the right titles.`);

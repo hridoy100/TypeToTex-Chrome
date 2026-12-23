@@ -48,6 +48,16 @@ describe("readTable", () => {
     expect(t.notes[0]).toMatch(/^Row 2 /);
     expect(t.cells).toHaveLength(6);
   });
+  it("drops a column that every row only passes through", () => {
+    const row = (a: string, b: string, c: string) => `<tr><td>${a}</td><td colspan="2">${b}</td><td>${c}</td></tr>`;
+    const t = readTable(`<table>${row("Symbol", "Meaning", "Unit")}${row("Queue", "Frames waiting", "frames")}</table>`)!;
+    expect([t.cols, t.notes]).toEqual([3, []]);
+    expect(t.cells.find((c) => c.text === "Unit")).toMatchObject({ col: 2, cols: 1 });
+    expect(t.cells.find((c) => c.text === "Meaning")).toMatchObject({ col: 1, cols: 1 });
+    // One row that lacks a cell there may have lost it: that stays, with its note.
+    const short = readTable(`<table>${row("a", "b", "c")}<tr><td>1</td></tr></table>`)!;
+    expect([short.cols, short.notes.length]).toEqual([4, 1]);
+  });
   it("takes Markdown and LaTeX too, and nothing else", () => {
     const md = readTable("| A | B |\n|---|---|\n| x | 1 |\n| y | 2 |")!;
     expect([md.rows, md.cols, md.head]).toEqual([3, 2, 1]);

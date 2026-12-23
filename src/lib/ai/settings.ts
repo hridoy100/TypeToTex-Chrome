@@ -13,6 +13,8 @@ export interface AiSettings {
   serverModel: string;
   /** Browser model that looks at image figures (a Transformers.js model id). */
   visionModel: string;
+  /** visionModel was picked in Settings, rather than being the default of its time. */
+  visionPicked?: boolean;
   /** The server's model for image figures; empty to use serverModel. */
   serverVisionModel: string;
   /** List figures without a description for screen-reader users among the problems. */
@@ -26,7 +28,7 @@ export const DEFAULT_AI: AiSettings = {
   model: "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC",
   serverUrl: "http://localhost:11434/v1",
   serverModel: "qwen2.5-coder:7b",
-  visionModel: "onnx-community/Qwen2.5-VL-3B-Instruct-ONNX",
+  visionModel: "onnx-community/Qwen3.5-4B-ONNX-OPT",
   serverVisionModel: "",
   figureNotes: true,
   suggestions: true,

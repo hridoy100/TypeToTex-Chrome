@@ -2,6 +2,8 @@
 // PDF figures are drawn from their first page; EPS can't be read in the browser.
 
 const MAX = 1024;
+/** pdf.js draws a page for the screen frame by frame, which stops while the tab is hidden; for print it doesn't wait. */
+const DRAW = "print";
 
 /** Extensions TeX tries, in order, for a graphic named without one. */
 export const GRAPHIC_EXTENSIONS = [".pdf", ".png", ".jpg", ".jpeg", ".svg"];
@@ -30,7 +32,7 @@ async function pdfPage(bytes: Uint8Array): Promise<Blob> {
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
-    await page.render({ canvas, viewport, background: "#ffffff" }).promise;
+    await page.render({ canvas, viewport, background: "#ffffff", intent: DRAW }).promise;
     return toPng(canvas, canvas.width, canvas.height);
   } finally {
     await task.destroy();
@@ -111,7 +113,7 @@ export async function croppedPage(bytes: Uint8Array, scale = 2.5): Promise<{ ima
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
-    await page.render({ canvas, viewport, background: "#ffffff" }).promise;
+    await page.render({ canvas, viewport, background: "#ffffff", intent: DRAW }).promise;
     const { width, height } = canvas;
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
     let left = width, right = -1, top = height, bottom = -1;

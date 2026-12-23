@@ -272,7 +272,7 @@
     {:else if ai.provider !== "off"}
       <label class="row">
         <span>Model for pictures<small>Describes figures and copies tables and formulas from pictures. It can also write, so autocomplete and grammar use it when no other model is downloaded. {ai.provider !== "webllm" ? "Used when Chrome's model can't look at images. " : ""}{VISION_MODELS.find((m) => m.id === ai.visionModel)?.note ?? ""} Downloaded only when you first use it, after you agree.</small></span>
-        <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value })}>
+        <select value={ai.visionModel} onchange={(e) => setAi({ visionModel: e.currentTarget.value, visionPicked: true })}>
           {#each VISION_MODELS as m (m.id)}<option value={m.id}>{m.name} ({m.size})</option>{/each}
         </select>
       </label>

@@ -5,11 +5,14 @@
 // npm run eval, then /vision-eval.html. ?provider=webllm (default) uses the browser vision model,
 // ?provider=server&url=…&name=… a local server's, ?provider=chrome Chrome's own.
 // &check gives the right answers in place of a model, to test the scoring itself.
+// &model=Qwen2.5 uses another browser picture model than the usual one, once it is downloaded.
+// &cases=words,matrix asks only those, by id.
 // &only=tables,formulas,grammar,suggest and &run as in ai-eval.html. Results: window.__eval.
 import { Compiler } from "../lib/browser/compiler";
 import { Workspace } from "../lib/browser/fs";
 import { croppedPage, plainPicture } from "../lib/ai/images";
 import { pickVisionModel, type Model } from "../lib/ai/models";
+import { VISION_MODELS } from "../lib/ai/vision";
 import { DEFAULT_AI, type AiProvider } from "../lib/ai/settings";
 import { SUGGEST_SYSTEM, cleanSuggestion, suggestPrompt } from "../lib/ai/suggest";
 import { packagesUsed } from "../lib/ai/fix";
@@ -20,7 +23,12 @@ import { EQUATIONS, GRAMMAR, SUGGEST, TABLES, type TableCase } from "./vision-ca
 interface Result { group: string; id: string; ok: boolean; score: string; seconds: number; detail: string; reply: string }
 
 const q = new URLSearchParams(location.search);
-const settings = { ...DEFAULT_AI, provider: (q.get("provider") ?? "webllm") as AiProvider, serverUrl: q.get("url") ?? DEFAULT_AI.serverUrl, serverVisionModel: q.get("name") ?? "" };
+const wanted = q.get("model")?.toLowerCase();
+const trial = wanted ? VISION_MODELS.find((m) => m.name.toLowerCase().includes(wanted)) : undefined;
+const settings = { ...DEFAULT_AI, visionModel: trial?.id ?? DEFAULT_AI.visionModel, provider: (q.get("provider") ?? "webllm") as AiProvider, serverUrl: q.get("url") ?? DEFAULT_AI.serverUrl, serverVisionModel: q.get("name") ?? "" };
+const cases = q.get("cases")?.split(",");
+const chosen = <T extends { id: string }>(all: T[]) => (cases ? all.filter((c) => cases.includes(c.id)) : all);
+const [tables, equations, grammar] = [chosen(TABLES), chosen(EQUATIONS), chosen(GRAMMAR)];
 const only = q.get("only")?.split(",") ?? ["tables", "formulas", "grammar", "suggest"];
 const state = { done: false, running: false, status: "", summary: [] as string[], results: [] as Result[] };
 (window as unknown as { __eval: typeof state }).__eval = state;
@@ -115,6 +123,7 @@ async function run() {
   $("rows").innerHTML = "";
   const all = performance.now();
   try {
+    if (wanted && !trial) throw `no picture model is called "${wanted}": there are ${VISION_MODELS.map((m) => m.name).join(", ")}`;
     const checking = q.has("check");
     let answer = "";
     const model: Model | null = checking
@@ -141,10 +150,10 @@ async function run() {
       return { reply, seconds: (performance.now() - start) / 1000 };
     };
 
-    if (only.includes("tables")) {
+    if (only.includes("tables") && tables.length) {
       let right = 0, cells = 0, whole = 0;
-      for (const c of TABLES) {
-        status(`Table: ${c.id}`);
+      for (const [i, c] of tables.entries()) {
+        status(`Table ${i + 1} of ${tables.length}: ${c.id}`);
         const { latex, cells: want } = tableSource(c);
         const picture = await typeset(latex, 2);
         if (!picture) throw `TeX made no picture of ${c.id}`;
@@ -156,12 +165,12 @@ async function run() {
         if (!s.wrong.length) whole++;
         show({ group: "Table", id: c.id, ok: !s.wrong.length, score: `${s.right}/${want.size}`, seconds, detail: s.wrong.join("\n") || "all cells right", reply }, picture);
       }
-      state.summary.push(`Tables: ${right} of ${cells} cells right (${Math.round((100 * right) / cells)}%), ${whole} of ${TABLES.length} tables without a mistake`);
+      state.summary.push(`Tables: ${right} of ${cells} cells right (${Math.round((100 * right) / cells)}%), ${whole} of ${tables.length} tables without a mistake`);
     }
-    if (only.includes("formulas")) {
+    if (only.includes("formulas") && equations.length) {
       let good = 0;
-      for (const c of EQUATIONS) {
-        status(`Formula: ${c.id}`);
+      for (const [i, c] of equations.entries()) {
+        status(`Formula ${i + 1} of ${equations.length}: ${c.id}`);
         const picture = await typeset(`$\\displaystyle ${c.latex}$`, 3);
         if (!picture) throw `TeX made no picture of ${c.id}`;
         answer = `\\[ ${c.latex} \\]`;
@@ -172,12 +181,12 @@ async function run() {
         if (ok) good++;
         show({ group: "Formula", id: c.id, ok, score: ok ? "same" : copy ? "differs" : "doesn't compile", seconds, detail: got, reply }, picture);
       }
-      state.summary.push(`Formulas: ${good} of ${EQUATIONS.length} typeset the same as the picture`);
+      state.summary.push(`Formulas: ${good} of ${equations.length} typeset the same as the picture`);
     }
-    if (only.includes("grammar")) {
+    if (only.includes("grammar") && grammar.length) {
       let good = 0;
-      for (const c of GRAMMAR) {
-        status(`Grammar: ${c.id}`);
+      for (const [i, c] of grammar.entries()) {
+        status(`Grammar ${i + 1} of ${grammar.length}: ${c.id}`);
         const h = hide(c.text);
         const { reply, seconds } = await asked(model, systemFor("grammar", h), h.text, undefined, 200);
         const back = reveal(reply, h, "grammar", true);
@@ -186,9 +195,9 @@ async function run() {
         if (hits === c.want.length) good++;
         show({ group: "Grammar", id: c.id, ok: hits === c.want.length, score: `${hits}/${c.want.length}`, seconds, detail: back.text === null ? `refused: ${back.problem}\n${reply}` : text, reply });
       }
-      state.summary.push(`Grammar: ${good} of ${GRAMMAR.length} texts fully corrected`);
+      state.summary.push(`Grammar: ${good} of ${grammar.length} texts fully corrected`);
     }
-    if (only.includes("suggest")) {
+    if (only.includes("suggest") && !cases) {
       for (const [i, prefix] of SUGGEST.entries()) {
         status(`Autocomplete ${i + 1}`);
         const { reply, seconds } = await asked(model, SUGGEST_SYSTEM, suggestPrompt({ prefix, suffix: "" }), undefined, 40, false);
@@ -197,7 +206,7 @@ async function run() {
       }
     }
     await root.removeEntry("vision-eval", { recursive: true });
-    state.summary.push(`Took ${Math.round((performance.now() - all) / 1000)}s`);
+    state.summary.push(`Took ${Math.round((performance.now() - all) / 1000)}s, ${Math.round(state.results.reduce((n, r) => n + r.seconds, 0))}s of it waiting for the model`);
     status("Done.");
   } catch (e) {
     status(`Stopped: ${e instanceof Error ? e.message : String(e)}`);
@@ -211,7 +220,7 @@ async function run() {
 
 $("run").addEventListener("click", run);
 $("copy").addEventListener("click", async () => {
-  await navigator.clipboard.writeText([state.status, ...state.summary, ...state.results.map((r) => `${r.group} ${r.id}: ${r.score}, ${r.seconds.toFixed(1)}s\n${r.detail}`)].join("\n"));
+  await navigator.clipboard.writeText([state.status, ...state.summary, ...state.results.map((r) => `${r.group} ${r.id}: ${r.score}, ${r.seconds.toFixed(1)}s\n${r.detail}${r.ok ? "" : `\nThe model's reply: ${r.reply}`}`)].join("\n"));
   $("copy").textContent = "Copied";
 });
 if (q.has("run")) run();

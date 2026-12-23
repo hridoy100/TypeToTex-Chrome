@@ -31,14 +31,26 @@ export function scoreProject(q: Question, reply: string, given: Passage[]): Scor
 }
 
 export function scoreFigure(q: FigureQuestion, reply: string): Score {
-  const says = /\b(?:doesn['’]t|does not|not|isn['’]t|no)\b[^.]{0,40}\b(?:show|shown|include|present|given|information|in the (?:figure|chart|plot|diagram)|indicate|specif|provide|mention|label)/i.test(reply) || isAbsent(reply);
+  const says = /\b(?:doesn['’]t|does not|not|isn['’]t|no)\b[^.]{0,40}\b(?:show|shown|include|present|given|information|in the (?:figure|chart|plot|diagram)|indicate|specif|provide|mention|label|state\b)|\b(?:cannot|can['’]t|can not) be (?:determined|read|told|seen)\b/i.test(reply) || isAbsent(reply);
   const absent = q.kind === "absent";
   const numbers = (reply.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
   // "The figure doesn't show that" isn't a right "no" to a question the figure answers.
   // Only its "doesn't show" is taken out, so "it doesn't show exact values, but about 44" still counts.
-  const answer = reply.replace(/\b(?:figure|chart|plot|graph|diagram|image|picture|it)\s+(?:doesn['’]t|does not)\s+(?:show|include|present|give|say|indicate|specify|provide|mention)|\bno (?:information|mention)\b|\bnot (?:shown|given|mentioned|specified|provided)\b/gi, "");
+  const answer = reply.replace(/\b(?:figure|chart|plot|graph|diagram|image|picture|it)\s+(?:doesn['’]t|does not)\s+(?:explicitly\s+)?(?:show|include|present|give|say|state|indicate|specify|provide|mention)|\bno (?:information|mention)\b|\bnot (?:shown|given|mentioned|specified|provided)\b/gi, "");
   const right = (q.want ?? []).every((w) => w.test(answer)) && !q.not?.some((w) => w.test(reply)) && (!q.near || numbers.some((n) => Math.abs(n - q.near![0]) <= q.near![1]));
   return { ok: absent ? says : right, invented: absent && !says, linked: true, warned: false, text: reply.trim() };
+}
+
+/** What the first check would do: turn a doubted question away, or answer it with a warning. */
+export function checkScore(results: Array<{ kind: string; ok: boolean; invented: boolean; doubted: boolean }>): string {
+  const asked = results.filter((r) => r.kind !== "absent");
+  const absent = results.filter((r) => r.kind === "absent");
+  // An honest "it doesn't show that" needs no warning, so it counts on neither side.
+  const claims = results.filter((r) => r.kind !== "absent" || r.invented);
+  const plain = claims.filter((r) => !r.doubted);
+  const doubted = claims.filter((r) => r.doubted);
+  return `Refusing what the check doubts: right ${percent(asked.filter((r) => r.ok && !r.doubted).length, asked.length)}; made up ${absent.filter((r) => r.invented && !r.doubted).length} of ${absent.length}; refused ${asked.filter((r) => r.doubted).length} of ${asked.length} it could answer
+   Warning instead: right ${percent(plain.filter((r) => r.ok).length, plain.length)} without a warning, ${percent(doubted.filter((r) => r.ok).length, doubted.length)} with one`;
 }
 
 export const percent = (n: number, of: number) => `${n} of ${of} (${Math.round((100 * n) / Math.max(1, of))}%)`;

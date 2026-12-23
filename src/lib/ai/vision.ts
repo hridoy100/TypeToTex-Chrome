@@ -20,6 +20,8 @@ export interface VisionModelInfo {
   copySide: number;
   /** Both sides of the image must be a multiple of this many pixels. */
   multiple?: number;
+  /** It writes down its thoughts before answering unless told not to. */
+  thinks?: boolean;
   /** Its largest file, the last to arrive: when it's stored, the model is downloaded. */
   weights: string;
 }
@@ -30,10 +32,23 @@ export interface VisionModelInfo {
  */
 export const VISION_MODELS: readonly VisionModelInfo[] = [
   {
+    // The "OPT" export runs its linear attention as one operation; the older one loops over every word.
+    id: "onnx-community/Qwen3.5-4B-ONNX-OPT",
+    name: "Qwen3.5 4B",
+    size: "about 3.0 GB",
+    note: "Recommended: the most often right about figures, and the least likely to make something up. Runs on a Mac with 16 GB of memory; not tried with less.",
+    dtype: { embed_tokens: "q4f16", vision_encoder: "q4f16", decoder_model_merged: "q4f16" },
+    weights: "onnx/decoder_model_merged_q4f16.onnx_data",
+    maxSide: 768,
+    copySide: 1120,
+    multiple: 32,
+    thinks: true,
+  },
+  {
     id: "onnx-community/Qwen2.5-VL-3B-Instruct-ONNX",
     name: "Qwen2.5-VL 3B",
     size: "about 2.6 GB",
-    note: "Recommended: reads labels, axes and charts well. Needs about 4 GB of free GPU memory.",
+    note: "A little smaller, but wrong about figures more often, and it often makes up what a figure doesn't show. Its licence doesn't allow commercial use. Needs about 4 GB of free GPU memory.",
     dtype: { embed_tokens: "q4f16", vision_encoder: "q4f16", decoder_model_merged: "q4f16" },
     weights: "onnx/decoder_model_merged_q4f16.onnx_data",
     maxSide: 768,
@@ -178,6 +193,16 @@ export async function visionModelDownloaded(id: string): Promise<boolean> {
   return (await storedFiles(id)).some((f) => f.name === weights && f.size > 0);
 }
 
+/**
+ * The picture model to go on with. Settings are saved whole, so those from when the 3B was the
+ * only one name it whether or not it was ever used: it stays if it's downloaded or was picked.
+ */
+export async function keptVisionModel(ai: { visionModel: string; visionPicked?: boolean }, downloaded = visionModelDownloaded): Promise<string> {
+  if (!VISION_MODELS.some((m) => m.id === ai.visionModel)) return DEFAULT_VISION_MODEL;
+  if (ai.visionPicked || ai.visionModel === DEFAULT_VISION_MODEL) return ai.visionModel;
+  return (await downloaded(ai.visionModel).catch(() => true)) ? ai.visionModel : DEFAULT_VISION_MODEL;
+}
+
 /** Bytes of the model on disk. */
 export async function visionModelSize(id: string): Promise<number> {
   return (await storedFiles(id)).reduce((sum, f) => sum + f.size, 0);
@@ -280,7 +305,7 @@ export function browserVisionModel(id: string): Model {
         ...history.map((m, i) => ({ role: m.role, content: [{ type: "text", text: i ? m.content : first(m.content) }] })),
         { role: "user", content: [...pictures.map(() => ({ type: "image" })), { type: "text", text: history.length ? user : first(user) }] },
       ];
-      const prompt = processor.apply_chat_template(messages as never, { add_generation_prompt: true }) as string;
+      const prompt = processor.apply_chat_template(messages as never, { add_generation_prompt: true, ...(info.thinks ? { enable_thinking: false } : {}) } as never) as unknown as string;
       const inputs = await processor(prompt, pictures.length ? pictures : null);
       const stopper = new t.InterruptableStoppingCriteria();
       const stop = () => stopper.interrupt();

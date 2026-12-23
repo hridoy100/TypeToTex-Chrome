@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figureAsked, markdownTable, spoken, unprinted } from "./figureAsk";
+import { declines, figureAsked, isShown, markdownTable, spoken, unprinted } from "./figureAsk";
 import type { Passage } from "./map";
 import { aboutHere, askPrompt, checkAnswer } from "./answer";
 import { readProject } from "./map";
@@ -140,6 +140,14 @@ describe("figure questions", () => {
   const facts = { image: true, words: "0 | 50 | 100", said: ["Speed doubles to 80."] };
   it("points out numbers that aren't printed anywhere", () => {
     expect(unprinted("About 67 at 4 nodes, up to 80 of 100.", figure, "How fast?", facts)).toEqual(["67"]);
+  });
+  it("reads whether the figure has the answer", () => {
+    expect(["no: memory isn't measured", '"No"', "**no**: there is no such model"].map(isShown)).toEqual([false, false, false]);
+    expect(["yes: the Ours line", "None of the bars", "Nodes axis", ""].map(isShown)).toEqual([true, true, true, true]);
+  });
+  it("knows an answer that only says the figure doesn't have it", () => {
+    expect(["The figure doesn't show that.", "This chart does not show the memory use."].map(declines)).toEqual([true, true]);
+    expect(["The figure doesn't show exact values, but it's about 44.", "The figure doesn't show that. It is 12.", "About 900 ms."].map(declines)).toEqual([false, false, false]);
   });
   it("knows which figure is meant", () => {
     const other = { ...figure, name: "Figure 12: Cost", label: null };

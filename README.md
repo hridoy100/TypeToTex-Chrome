@@ -119,8 +119,8 @@ npm run build    # writes dist-extension/ and TypeToTeX-Extension.zip
 - `/ai-eval.html` runs AI Fix on the broken documents in `src/eval/cases.ts` with the real TeX engine and shows what was fixed. Pick the model in the address: `?provider=webllm&model=Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC`, `?provider=server&url=http://localhost:1234/v1&name=qwen2.5-coder-7b-instruct` (the server must allow cross-origin requests, as `lms server start --cors` does) or `?provider=chrome`; add `&run` to start at once.
 - `/app-test.html` is the whole app with a project folder kept in the browser's private storage, for browsers with no folder picker. `?reset` starts again from a sample document with errors.
 
-- `/vision-eval.html` measures how well a vision model copies tables and formulas, corrects grammar and continues sentences. Every picture is typeset from a known answer, so tables are scored cell by cell and formulas by comparing the typeset copy with the picture. `?check` tests the scoring itself. To measure the model the extension has downloaded, run `npm run build:measure`, reload the extension and open `vision-eval.html` at its address.
-- `/ask-eval.html` measures answers about projects and figures: whether they're right, link to the right place, and admit when there's no answer. `&steps=1` has the model copy a chart into a table first. `&only=hard` asks 67 questions about ten harder charts, drawn as papers draw them, and `&only=papers` asks 117 questions about 20 figures from published papers (their pictures aren't in the repository; `src/eval/paper-figures/CREDITS.md` says where to get them). It takes the same settings in the address, and `npm run build:measure` adds it to the extension too.
+- `/vision-eval.html` measures how well a vision model copies tables and formulas, corrects grammar and continues sentences. Every picture is typeset from a known answer, so tables are scored cell by cell and formulas by comparing the typeset copy with the picture. `?check` tests the scoring itself, and `?model=Qwen2.5` uses Qwen2.5-VL 3B instead of Qwen3.5 4B, once it's downloaded. `&cases=words,matrix` asks only those cases. To measure the model the extension has downloaded, run `npm run build:measure`, reload the extension and open `vision-eval.html` at its address.
+- `/ask-eval.html` measures answers about projects and figures: whether they're right, link to the right place, and admit when there's no answer. `&steps=1` has the model copy a chart into a table first. `&only=hard` asks 67 questions about ten harder charts, drawn as papers draw them, and `&only=papers` asks 117 questions about 20 figures from published papers (their pictures aren't in the repository; `src/eval/paper-figures/CREDITS.md` says where to get them). `&first=1` also asks the model whether the figure has the answer at all, and counts what refusing or warning on a "no" would do. `&model=Qwen2.5` uses Qwen2.5-VL 3B instead of Qwen3.5 4B. A model that isn't there is downloaded only when you click the button. It takes the same settings in the address, and `npm run build:measure` adds it to the extension too.
 
 ## AI Fix
 
@@ -189,7 +189,7 @@ LaTeX in an answer can replace the selection you asked about or go in at the cur
 | Qwen2.5-VL 3B in the browser | 46 of 56 | 1 of 8 |
 | `qwen2.5-coder-7b-instruct` in LM Studio | 54 of 56 | 0 of 8 |
 
-The 3B model's usual mistake is to say the project doesn't say when it does. Wrong answers mostly come without a warning: the check finds numbers from nowhere, not true facts used wrongly. The Qwen2.5 Coder models for the browser haven't been measured. Check anything that matters.
+The 3B model's usual mistake is to say the project doesn't say when it does. Wrong answers mostly come without a warning: the check finds numbers from nowhere, not true facts used wrongly. The Qwen2.5 Coder models for the browser haven't been measured. Qwen3.5 4B hasn't been measured on these questions either. Check anything that matters.
 
 ### Ask about a figure
 
@@ -197,9 +197,17 @@ Made with blind and low-vision readers in mind. Choose a figure under **About**,
 
 - **What the model is given:** the picture, the words and numbers printed in it, its caption, what your text says about it, and the TikZ code if it's drawn with that. A picture needs a model that can see (below).
 - **Numbers read off the picture** are marked as approximate, to tell them from printed ones.
+- **A second look:** after answering from a picture, the model is asked separately whether the figure has the answer at all. If it says no, the answer gets a warning. This takes about as long as the answer did; **Stop** skips it and keeps the answer.
 - **With a screen reader:** you hear the whole answer once it's finished, with its source and any warning. Each question and answer has a heading to jump to, and everything works from the keyboard.
 
-On six simple charts drawn for testing, Qwen2.5-VL 3B got 27 of 28 questions right, about 16 seconds each, and made up an answer to 1 of 5 that the figure doesn't answer. Charts in real papers are harder and haven't been measured, so answers can be wrong.
+How right the answers are, on 117 questions about 20 figures from published papers, 39 of which the figure doesn't answer:
+
+| Model | Right | Made up an answer, or didn't admit there was none | Right when there was no warning |
+|---|---|---|---|
+| **Qwen3.5 4B** (recommended) | 67 of 78 | 2 of 39 | 63 of 73 |
+| Qwen2.5-VL 3B | 53 of 78 | 24 of 39 | 40 of 55 |
+
+Either takes about 27 seconds for each question on an Apple M2 laptop, with the second look. The second look warned about every made-up answer of both, but with Qwen3.5 4B it caught only 1 of the 11 other mistakes. No warning doesn't mean an answer is right: **don't rely on an answer about a picture without checking it.**
 
 ### From a picture
 
@@ -224,7 +232,8 @@ Readers who use a screen reader hear a figure's description, if it has one, in p
   | For image figures | Download | Notes |
   |---|---|---|
   | Chrome's built-in model | none | If Chrome lets it take images on your computer; used first under Automatic. |
-  | **Qwen2.5-VL 3B** in the browser (default) | about 2.6 GB | Reads labels, axes and charts well. Needs WebGPU and about 4 GB of free GPU memory. Run with [Transformers.js](https://github.com/huggingface/transformers.js). |
+  | **Qwen3.5 4B** in the browser (default) | about 3.0 GB | The most often right about figures. Needs WebGPU; tried on a Mac with 16 GB of memory. Run with [Transformers.js](https://github.com/huggingface/transformers.js). |
+  | Qwen2.5-VL 3B in the browser | about 2.6 GB | Makes up answers about figures much more often. Its licence doesn't allow commercial use. If you had already downloaded it, it stays your model until you pick another. |
   | A vision model in LM Studio or Ollama | in your server | Such as `qwen2.5-vl-3b-instruct`, `gemma-3-4b-it` or `moondream`. Enter it under **Vision model name** in Settings; AI Fix keeps using your other model. |
 
   Choose under **Model for pictures** in Settings → AI. A browser model downloads only when you first describe an image, after you agree.
