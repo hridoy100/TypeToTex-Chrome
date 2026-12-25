@@ -142,17 +142,58 @@ const PROGRAM: Record<Engine, string> = { pdflatex: "pdflatex", xelatex: "xelate
 /** Signs in the log that another pass would change the output. */
 const RERUN = /Rerun to get|Please rerun|Label\(s\) may have changed|rerunfilecheck Warning|Please \(re\)run/;
 const MAX_PASSES = 5;
+const LISTS = ["toc", "lof", "lot", "out", "nav", "snm"];
+/** The lines of an .aux file that BibTeX reads. */
+const cited = (aux: string) => (aux.match(/^\\(?:citation|bibdata|bibstyle)\{.*$/gm) ?? []).join("\n");
+
+// ---- Live builds: the preamble from a snapshot ------------------------------
+//
+// Loading the packages takes most of a short document's time, and the preamble rarely
+// changes while typing. So TeX's state after it is dumped once, as a format, and live builds
+// start from that. pdfTeX only: XeTeX can't dump the fonts it has loaded.
+
+const LIVE_DIR = "/live";
+/** The preamble the snapshot was made from (with the files it may read), or that has none. */
+let snapshot: { key: string; ok: boolean; proven: boolean } | null = null;
+
+/** Where a source's preamble ends, or -1. */
+function preambleEnd(source: string): number {
+  const m = /^(?:[^%\n\\]|\\(?!begin\s*\{document\})[\s\S])*\\begin\s*\{document\}/m.exec(source);
+  return m ? m.index + m[0].lastIndexOf("\\begin") : -1;
+}
+
+/** Everything the preamble depends on: its text, and the project's packages and the files it inputs. */
+function preambleKey(FS: any, preamble: string, main: string): string {
+  const parts = [main, preamble];
+  const add = (path: string) => {
+    if (FS.analyzePath(path).exists && FS.isFile(FS.stat(path).mode)) parts.push(path, FS.readFile(path, { encoding: "utf8" }));
+  };
+  const walk = (dir: string) => {
+    for (const name of FS.readdir(dir) as string[]) {
+      if (name === "." || name === "..") continue;
+      const abs = `${dir}/${name}`;
+      if (FS.isDir(FS.stat(abs).mode)) walk(abs);
+      else if (/\.(sty|cls|clo|cfg|def|ldf|fd)$/.test(name)) add(abs);
+    }
+  };
+  walk(PROJECT);
+  for (const m of preamble.matchAll(/\\(?:input|include|InputIfFileExists)\s*\{?\s*([^\s{}]+)/g)) for (const ext of ["", ".tex"]) add(`${PROJECT}/${m[1]}${ext}`);
+  return parts.join("\u0000");
+}
 
 function compile(Module: any, job: CompileJob): CompileResult {
   const { FS, PATH } = Module;
   const started = performance.now();
 
   // A fresh in-memory project folder for every build.
-  if (FS.analyzePath(PROJECT).exists) {
-    const node = FS.analyzePath(PROJECT).object;
-    if (node.mount?.mountpoint === PROJECT) FS.unmount(PROJECT);
-  } else FS.mkdir(PROJECT);
-  FS.mount(FS.filesystems.MEMFS, {}, PROJECT);
+  if (!job.keep) {
+    FS.chdir("/");
+    if (FS.analyzePath(PROJECT).exists) {
+      const node = FS.analyzePath(PROJECT).object;
+      if (node.mount?.mountpoint === PROJECT) FS.unmount(PROJECT);
+    } else FS.mkdir(PROJECT);
+    FS.mount(FS.filesystems.MEMFS, {}, PROJECT);
+  }
   const made = new Set<string>([PROJECT]);
   const mkdirp = (dir: string) => {
     if (made.has(dir) || dir === "/" || dir === "") return;
@@ -189,7 +230,11 @@ function compile(Module: any, job: CompileJob): CompileResult {
   const run = (args: string[]) => {
     const t = performance.now();
     // callMain changes the array it's given, so pass a copy.
+    // Each start takes some of the engine's stack and never gives it back, which would
+    // crash it after about a hundred runs: put the stack back where it was.
+    const stack = Module.asm?.stackSave?.();
     const r = Module.callMainWithRedirects([...args], false);
+    if (stack !== undefined) Module.asm.stackRestore(stack);
     const ms = Math.round(performance.now() - t);
     // BusyTeX's trick for running main() again: restore the start of memory.
     Module.HEAPU8.fill(0);
@@ -201,8 +246,48 @@ function compile(Module: any, job: CompileJob): CompileResult {
   const bytes = (p: string): Uint8Array | null => (FS.analyzePath(p).exists ? FS.readFile(p) : null);
   const logOf = () => read(`${stem}.log`);
 
-  let exit = run(tex);
+  // A kept project still has the last run's output, which must not pass for this one's.
+  if (job.keep) for (const ext of ["pdf", "xdv", "log", "synctex.gz"]) if (FS.analyzePath(`${stem}.${ext}`).exists) FS.unlink(`${stem}.${ext}`);
+
+  const live = job.mode === "live";
+  /** What a document reads back from its last run, besides the .aux: contents lists, bookmarks. */
+  const lists = () => LISTS.map((ext) => read(`${stem}.${ext}`)).join("\u0000");
+  const listsBefore = live ? lists() : "";
+  const citedBefore = live ? cited(read(`${stem}.aux`)) : "";
+
+  let exit: number;
+  const source = live && engine === "pdflatex" ? read(job.entry) : "";
+  const start = source ? preambleEnd(source) : -1;
+  if (start > 0) {
+    const preamble = source.slice(0, start);
+    const key = preambleKey(FS, preamble, job.entry);
+    if (snapshot?.key !== key) {
+      if (!FS.analyzePath(LIVE_DIR).exists) FS.mkdir(LIVE_DIR);
+      const dumped = `${stem}.fmt`;
+      FS.writeFile(job.entry, `${preamble}\\dump\n`);
+      const failed = run([PROGRAM[engine], "--ini", "--no-shell-escape", "--interaction=nonstopmode", "--file-line-error", `--jobname=${stem}`, `&${FMT[engine].replace(/\.fmt$/, "")}`, job.entry]);
+      const ok = failed === 0 && FS.analyzePath(dumped).exists;
+      if (ok) FS.writeFile(`${LIVE_DIR}/preamble.fmt`, FS.readFile(dumped));
+      if (FS.analyzePath(dumped).exists) FS.unlink(dumped);
+      snapshot = { key, ok, proven: false };
+    }
+    if (snapshot!.ok) {
+      // The preamble's lines are left empty, so every line keeps its number.
+      FS.writeFile(job.entry, preamble.replace(/[^\n]+/g, "") + source.slice(start));
+      exit = run(tex.map((a) => (a === FMT[engine] ? `${LIVE_DIR}/preamble.fmt` : a)));
+      FS.writeFile(job.entry, source);
+      // Some packages don't survive being dumped. If the first run fails, see whether that's why.
+      if (exit !== 0 && !snapshot!.proven) {
+        exit = run(tex);
+        if (exit === 0) snapshot!.ok = false;
+      } else snapshot!.proven = true;
+    } else {
+      FS.writeFile(job.entry, source);
+      exit = run(tex);
+    }
+  } else exit = run(tex);
   let passes = 1;
+  let rerun = false;
   if (job.mode === "full" && exit === 0) {
     const aux = read(`${stem}.aux`);
     if (/\\bibdata\{/.test(aux)) {
@@ -215,6 +300,17 @@ function compile(Module: any, job: CompileJob): CompileResult {
       passes++;
     }
   }
+  if (live) {
+    const now = cited(read(`${stem}.aux`));
+    if (exit === 0 && now !== citedBefore && now.includes("\\bibdata{")) {
+      const old = read(`${stem}.bbl`);
+      run(["bibtex8", "--8bit", `${stem}.aux`]);
+      // A half-typed key can leave an empty list, which LaTeX calls an error: keep the last one.
+      if (!/\\bibitem|\\entry\{/.test(read(`${stem}.bbl`))) FS.writeFile(`${stem}.bbl`, old);
+      if (read(`${stem}.bbl`) !== old) rerun = true;
+    }
+    rerun ||= RERUN.test(logOf()) || lists() !== listsBefore;
+  }
   if (xdv && FS.analyzePath(`${stem}.xdv`).exists) {
     run(["xdvipdfmx", "-o", `${stem}.pdf`, `${stem}.xdv`]);
   }
@@ -226,7 +322,7 @@ function compile(Module: any, job: CompileJob): CompileResult {
       if (name === "." || name === "..") continue;
       const abs = PATH.join(dir, name);
       if (FS.isDir(FS.stat(abs).mode)) walk(abs);
-      else if (name.endsWith(".aux") || name === `${stem}.bbl`) carry.push({ path: abs.slice(PROJECT.length + 1), contents: FS.readFile(abs) });
+      else if (name.endsWith(".aux") || name === `${stem}.bbl` || ((live || exit === 0) && LISTS.some((ext) => name === `${stem}.${ext}`))) carry.push({ path: abs.slice(PROJECT.length + 1), contents: FS.readFile(abs) });
     }
   };
   walk(PROJECT);
@@ -239,6 +335,7 @@ function compile(Module: any, job: CompileJob): CompileResult {
     console: console_,
     carry,
     projectDir: PROJECT,
+    rerun,
     durationMs: Math.round(performance.now() - started),
   };
 }

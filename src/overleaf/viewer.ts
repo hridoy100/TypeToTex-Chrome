@@ -1,17 +1,24 @@
 // The TypeToTeX panel shown on top of an Overleaf project. The content script
 // (extension/overleaf.js) downloads the project as a .zip from Overleaf with
 // the person's own session and hands it over; this page compiles it with the
-// same TeX worker as the editor and shows the PDF.
+// same TeX worker as the editor and shows the PDF. It also holds the language
+// model for Improve writing (writing.ts) and AI Fix (fix.ts), whose changes the
+// content script makes in Overleaf's editor.
 import "./viewer.css";
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import type { Diagnostic, Engine } from "../lib/api";
+import type { Diagnostic, Engine, PdfSpot } from "../lib/api";
 import { hints, localize, parseLog } from "../lib/browser/diagnostics";
 import type { CompileJob, CompileResult, JobFile, WorkerReply } from "../lib/browser/tex/protocol";
 import { guessEngine, mainCandidates } from "../lib/overleaf/project";
 import { unzip } from "../lib/overleaf/zip";
-import { gunzip, inverse, parseSyncTex, type SyncTex } from "../lib/browser/synctex";
+import { forward, gunzip, inverse, parseSyncTex, type SyncTex } from "../lib/browser/synctex";
+import { ENDLESS, traceErrors } from "../lib/browser/compiler";
+import { changed, sameLine } from "../lib/overleaf/edits";
+import { offerFix, stopFixes, type FileChange, type FixHost } from "./fix";
+import { Live, type Run, type Typed } from "./live";
+import { WritingView } from "./writing";
 import { percent, scaleFor, scaled, step, type Zoom } from "../lib/overleaf/zoom";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -30,7 +37,22 @@ window.addEventListener("message", (e) => {
   if (e.source !== window.parent || !OVERLEAF.test(e.origin)) return;
   const msg = e.data;
   if (msg?.source !== "typetotex-overleaf") return;
-  if (msg.type === "zip") void build(msg.projectId, msg.name, msg.data);
+  if (msg.type === "zip") void received(msg.projectId, msg.name, msg.data, msg.typed);
+  if (msg.type === "recompile") recompileSoon();
+  if (msg.type === "typed") typing(msg);
+  if (msg.type === "unwatched") lastTyped = null; // what's typed from here on isn't heard
+  if (msg.type === "show-in-pdf") void showInPdf(msg);
+  if (msg.type === "show-in-code") void showInCode();
+  if (msg.type === "compiling") {
+    recompileButton.disabled = true;
+    writing.close();
+  }
+  if (msg.type === "write") writing.open(msg);
+  if (msg.type === "write-failed") writing.fail(msg.message);
+  if (msg.type === "applied") {
+    applying.get(msg.id)?.(msg.problem);
+    applying.delete(msg.id);
+  }
   if (msg.type === "zip-error") fail(msg.message);
   if (msg.type === "release") release();
   if (msg.type === "layout") fitToolbar(msg);
@@ -42,7 +64,8 @@ window.addEventListener("message", (e) => {
  * buttons (the notch) uncovered: the controls go in the rest of that row, in the
  * toolbar's colours.
  */
-function fitToolbar({ notch, row, colors }: { notch: number; row: number; colors: { bg: string; fg: string } | null }) {
+function fitToolbar({ notch, row, colors, sheet }: { notch: number; row: number; colors: { bg: string; fg: string } | null; sheet: boolean }) {
+  document.body.classList.toggle("sheet", sheet);
   const root = document.documentElement.style;
   const inToolbar = notch > 0 && row > 0;
   document.body.classList.toggle("in-toolbar", inToolbar);
@@ -68,8 +91,84 @@ function fitRow() {
 }
 new ResizeObserver(() => fitRow()).observe(document.body);
 
+// ---- Changing Overleaf's editor ----------------------------------------------
+
+const applying = new Map<number, (problem: string) => void>();
+let applyId = 0;
+/** Ask the page to make changes: in the open file, or in the files named. Resolves to why it couldn't, or "". */
+function applyInEditor(what: { files: FileChange[] } | { changes: FileChange["changes"] }): Promise<string> {
+  const id = ++applyId;
+  return new Promise((resolve) => {
+    applying.set(id, resolve);
+    tell({ type: "apply", id, ...what });
+  });
+}
+
+/** Fixes just made in the editor, which reach Overleaf's copy of the project a moment later. */
+let expected: FileChange[] = [];
+let waits = 0;
+
+/** Whether a file of the project is exactly this text. */
+function has(entries: Array<{ bytes: Uint8Array }>, text: string) {
+  const want = new TextEncoder().encode(text);
+  return entries.some(({ bytes }) => bytes.length === want.length && bytes.every((b, i) => b === want[i]));
+}
+
+/**
+ * The project arrived. If it doesn't have the fix that was just applied yet, or what was just
+ * typed (`typed` is the text of the file being edited), ask for it again.
+ */
+async function received(id: string, name: string, data: ArrayBuffer, typed: string | null) {
+  if ((expected.length && waits < 5) || (typed && waits < 2)) {
+    const mine = generation;
+    const entries = await unzip(data.slice(0)).catch(() => []);
+    if (mine !== generation) return;
+    const decoder = new TextDecoder();
+    const arrived = expected.every((f) => {
+      const entry = entries.find((e) => e.path === f.path);
+      const text = entry ? decoder.decode(entry.bytes).replace(/\r\n/g, "\n") : "";
+      return f.changes.every((c) => text.includes(changed(c)));
+    });
+    if (!arrived || (typed && waits < 2 && !has(entries, typed))) {
+      waits++;
+      setTimeout(() => mine === generation && tell({ type: "need-zip" }), arrived ? 500 : 1000);
+      return;
+    }
+  }
+  expected = [];
+  waits = 0;
+  await build(id, name, data);
+}
+
+/** Asked to compile while still at it: do it once more after. */
+let again = false;
+function recompileSoon() {
+  if (recompileButton.disabled) again = true;
+  else recompileButton.click();
+}
+/** Finished, with a PDF or without. */
+function idle() {
+  recompileButton.disabled = false;
+  if (!again) return catchUp(); // typed while it compiled
+  again = false;
+  recompileButton.click();
+}
+
 /** The panel was closed: let go of the project and the PDF. */
 function release() {
+  again = false;
+  waits = 0;
+  live.stop();
+  listed = "";
+  lastTyped = null;
+  shownTexts = new Map();
+  kept = null;
+  stopFixes();
+  writing.reset();
+  writing.root.hidden = true;
+  expected = [];
+  diagnostics = [];
+  document.body.classList.remove("has-project");
   sync = null;
   generation++;
   project = null;
@@ -105,7 +204,8 @@ document.body.innerHTML = `
       <option value="xelatex">XeLaTeX</option>
       <option value="lualatex">LuaLaTeX</option>
     </select>
-    <button id="recompile" class="primary">Recompile</button>
+    <button id="recompile" class="primary" title="Compile again (Ctrl/⌘ S)">Recompile</button>
+    <label id="live-label" title="Live preview: the PDF follows your typing"><input id="live" type="checkbox" checked />Live</label>
     <button id="download" class="icon" disabled title="Download PDF" aria-label="Download PDF">⤓</button>
     <span class="spacer"></span>
     <span class="break"></span>
@@ -128,6 +228,7 @@ document.body.innerHTML = `
     </span>
     <button id="close" class="icon" title="Close: back to Overleaf's PDF" aria-label="Close">✕</button>
   </div>
+  <section id="writing" class="writing" hidden></section>
   <div id="pages" class="pages"><p class="empty">Downloading the project from Overleaf…</p></div>
   <section id="drawer" class="drawer">
     <button id="drawer-head" class="drawer-head" aria-expanded="true" aria-controls="problems">
@@ -159,11 +260,22 @@ function setMinimized(value: boolean) {
 }
 drawerHead.onclick = () => drawer.classList.contains("has-problems") && setMinimized(!minimized);
 setMinimized(minimized);
+// Opened only to improve some text: until the page says how the panel lies, that's all it shows.
+document.body.classList.toggle("sheet", location.hash === "#writing");
 const pagesEl = $("pages");
+const writing = new WritingView($("writing"), {
+  apply: (change) => applyInEditor({ changes: [change] }),
+  // Opened without compiling, there's nothing under it to go back to.
+  onclose() {
+    tell({ type: "writing-closed" });
+    if (!project && !recompileButton.disabled) tell({ type: "close" });
+  },
+});
 
 recompileButton.onclick = () => {
   status("Downloading the project from Overleaf…");
   recompileButton.disabled = true;
+  writing.close();
   tell({ type: "need-zip" });
 };
 $("close").onclick = () => tell({ type: "close" });
@@ -179,10 +291,21 @@ function status(text: string, error = false) {
   statusEl.classList.toggle("error", error);
 }
 
+const liveBox = $<HTMLInputElement>("live");
+/** The content script watches the editor only while there's a live preview to feed. */
+const tellLive = () => tell({ type: "live", on: liveBox.checked });
+liveBox.onchange = () => {
+  if (storage) void storage.set({ "overleaf:live": liveBox.checked });
+  tellLive();
+  if (liveBox.checked) return;
+  live.stop();
+  if (project) status("Live preview is off. Recompile to see your changes.");
+};
+
 function fail(message: string) {
   status(message, true);
-  recompileButton.disabled = false;
   tell({ type: "status", state: "error" });
+  idle();
 }
 
 // ---- Per-project choices -------------------------------------------------------
@@ -230,6 +353,7 @@ async function build(id: string, name: string, data: ArrayBuffer) {
     if (!candidates.length) return fail("No .tex file in this project has a \\documentclass line.");
     const saved = await recall(id);
     const main = saved.main && candidates.includes(saved.main) ? saved.main : candidates[0];
+    document.body.classList.add("has-project");
     mainSelect.replaceChildren(...candidates.map((p) => new Option(p, p, false, p === main)));
     engineSelect.value = saved.engine ?? guessEngine(texts.get(main) ?? "");
     await compile();
@@ -238,13 +362,180 @@ async function build(id: string, name: string, data: ArrayBuffer) {
   }
 }
 
+/** Copies of the project's files for the worker, which takes the bytes it's given. */
+const copies = (files: JobFile[]) => files.map((f) => ({ path: f.path, contents: typeof f.contents === "string" ? f.contents : f.contents.slice() }));
+const buffers = (files: JobFile[]) => files.flatMap((f) => (typeof f.contents === "string" ? [] : [f.contents.buffer as ArrayBuffer]));
+
+/** What the log says went wrong, put where the mistakes are. */
+function problemsIn(result: CompileResult, files: JobFile[], texts: Map<string, string>): Diagnostic[] {
+  const found = traceErrors(localize(parseLog(result.log), result.projectDir, new Set(files.map((f) => f.path))), Object.fromEntries(texts));
+  return [...hints(found), ...found];
+}
+
+/** Every problem of the last build. */
+let diagnostics: Diagnostic[] = [];
+/** How long the last build took, in ms: a trial run gets a few times that. */
+let took = 0;
+
+const fixHost: FixHost = {
+  mainFile: () => mainSelect.value,
+  files: () => project?.files.map((f) => f.path) ?? [],
+  textOf(path) {
+    const known = project?.texts.get(path);
+    if (known !== undefined) return known;
+    const bytes = project?.files.find((f) => f.path === path)?.contents;
+    return bytes instanceof Uint8Array ? new TextDecoder().decode(bytes) : null;
+  },
+  problems: () => diagnostics,
+  /** Typeset once with some files changed in memory. The references kept between builds stay as they are. */
+  async checkBuild(changes) {
+    if (!project) return [];
+    const main = mainSelect.value;
+    const files = [...copies(project.files.filter((f) => !(f.path in changes))), ...Object.entries(changes).map(([path, contents]) => ({ path, contents }))];
+    const carry = copies(carried.get(main) ?? []);
+    const { texts, dirs } = project;
+    try {
+      const result = await run({ engine: engineFor(), mode: "fast", stem: stemOf(main), entry: main, files, dirs, carry }, buffers([...files, ...carry]), Math.max(15_000, took * 4));
+      return problemsIn(result, files, new Map([...texts, ...Object.entries(changes).filter(([p]) => p.endsWith(".tex"))]));
+    } catch (e) {
+      if (e === ENDLESS) return [{ severity: "error", file: null, line: null, message: ENDLESS }];
+      throw e;
+    }
+  },
+  async apply(files) {
+    const problem = await applyInEditor({ files });
+    if (problem) return problem;
+    expected = files;
+    waits = 0;
+    status("Fix applied. Waiting for Overleaf to save it…");
+    recompileButton.disabled = true;
+    tell({ type: "need-zip" });
+    return "";
+  },
+};
+
+const stemOf = (main: string) => main.slice(main.lastIndexOf("/") + 1).replace(/\.tex$/, "");
+// LuaLaTeX crashes in this BusyTeX build; XeLaTeX handles the same fontspec/Unicode documents.
+const engineFor = (): Engine => (engineSelect.value === "lualatex" ? "xelatex" : (engineSelect.value as Engine));
+
+// ---- Live preview ----------------------------------------------------------------
+
+/** The editor's text as last heard, and the texts the shown PDF was made from. */
+let lastTyped: Typed | null = null;
+let shownTexts = new Map<string, string>();
+/** The project the worker still holds from its last run, with the .tex files it was given; null after any other run. */
+let kept: { files: JobFile[]; main: string; engine: Engine; sent: Map<string, string> } | null = null;
+/** Bumped by each full compile, which overtakes live runs. */
+let compiles = 0;
+/** The problems listed, to leave the list (and a fix being looked at) alone while it's the same. */
+let listed = "";
+
+async function liveRun({ path, text }: Typed, retried = false): Promise<Run<CompileResult> | null> {
+  if (!project) return null;
+  const mine = compiles;
+  const { files: originals, dirs } = project;
+  const main = mainSelect.value;
+  const engine = engineFor();
+  // Other files as in the shown PDF, so an unfinished line in one doesn't hold up the next.
+  const texts = new Map([...shownTexts, [path, text]]);
+  const keep = kept !== null && kept.files === originals && kept.main === main && kept.engine === engine;
+  const files: JobFile[] = keep
+    ? [...texts].filter(([p, t]) => kept!.sent.get(p) !== t).map(([p, contents]) => ({ path: p, contents }))
+    : [...copies(originals.filter((f) => !texts.has(f.path))), ...[...texts].map(([p, contents]) => ({ path: p, contents }))];
+  const carry = copies(carried.get(main) ?? []);
+  let result: CompileResult;
+  try {
+    result = await run({ engine, mode: "live", stem: stemOf(main), entry: main, files, dirs, carry, keep }, buffers([...files, ...carry]), Math.max(8000, took * 4), { files: originals, main, engine, sent: texts });
+  } catch (e) {
+    if (mine !== compiles) return null;
+    // A crash isn't the document's fault: once more, with a new engine.
+    if (e !== ENDLESS && !retried) return liveRun({ path, text, line: 0 }, true);
+    const message = e === ENDLESS ? ENDLESS : `The TeX engine stopped: ${String(e).split("\n")[0]}`;
+    return { result: null as never, hasPdf: false, rerun: false, problems: [{ severity: "error", file: null, line: null, message }] };
+  }
+  if (mine !== compiles || !project) return null;
+  return { result, hasPdf: result.pdf !== null, rerun: result.rerun ?? false, problems: problemsIn(result, originals, texts) };
+}
+
+const live = new Live<CompileResult>({
+  run: (typed) => liveRun(typed),
+  async show({ result }, { path, text, line }) {
+    const mine = compiles;
+    const main = mainSelect.value;
+    shownTexts = new Map([...shownTexts, [path, text]]);
+    carried.set(main, result.carry);
+    await showPdf(result.pdf!, `${stemOf(main)}.pdf`, () => {
+      sync = result.synctex ? { bytes: result.synctex, dir: result.projectDir, parsed: null, texts: shownTexts } : null;
+    });
+    if (mine === compiles) await follow(path, line);
+  },
+  report(state, problems, line) {
+    if (state === "typing") return status(`Live · waiting for you to finish${line ? ` line ${line}` : ""}`);
+    if (problems) {
+      diagnostics = problems;
+      showProblems(problems);
+    }
+    if (state === "error") return status("Live · the PDF leaves out the unfinished change", true);
+    // Another file can still have a change that was left out.
+    const open = lastTyped?.path;
+    const other = [...(project?.texts ?? [])].find(([p, t]) => p !== open && shownTexts.has(p) && shownTexts.get(p) !== t)?.[0];
+    if (other) status(`Live · an unfinished change in ${other} is left out`, true);
+    else status("Live · up to date");
+  },
+});
+
+/** The text of the file open in the editor, sent as it changes. */
+function typing({ file, text, line }: { file: string | null; text: string; line: number }) {
+  // While another file opens, the list can already name it when the text is still the last one's.
+  const texts = project?.texts;
+  const same = (path: string) => (lastTyped?.path === path ? lastTyped.text : texts?.get(path)) === text;
+  if (file && !same(file) && lastTyped && lastTyped.path !== file && lastTyped.text === text) return;
+  const path = file ?? [...(texts?.keys() ?? [])].find(same) ?? lastTyped?.path;
+  if (!path) return;
+  lastTyped = { path, text, line };
+  catchUp();
+}
+
+/** Typeset the editor's text, if it isn't what was typeset last. */
+function catchUp() {
+  if (!project || !lastTyped || !liveBox.checked || recompileButton.disabled) return;
+  const { path, text } = lastTyped;
+  // Only .tex files of the project: a .bib or a package needs a full compile.
+  if (!project.texts.has(path) || project.texts.get(path) === text) return;
+  // AI Fix and the next full compile work on the text as it is now.
+  project.texts.set(path, text);
+  const at = project.files.findIndex((f) => f.path === path);
+  if (at >= 0) project.files[at] = { path, contents: new TextEncoder().encode(text) };
+  live.type(lastTyped);
+}
+
+/** When the PDF was last scrolled by hand: then it isn't moved for a while. */
+let scrolledAt = 0;
+for (const type of ["wheel", "pointerdown", "keydown"] as const) window.addEventListener(type, () => (scrolledAt = Date.now()), { passive: true, capture: true });
+
+/** Bring what's being typed into view, if it's somewhere else in the PDF. */
+async function follow(path: string, line: number) {
+  if (Date.now() - scrolledAt < 5000 || !sync) return;
+  const current = sync;
+  const spot = forward(await parsedSync(current), current.dir, path, line);
+  if (!spot || sync !== current || Date.now() - scrolledAt < 5000) return;
+  const page = pagesEl.querySelector(`.page[data-page="${spot.page}"]`)?.getBoundingClientRect();
+  const view = pagesEl.getBoundingClientRect();
+  if (!page) return;
+  const top = page.top + spot.y * scale;
+  if (top < view.top || top + spot.height * scale > view.bottom) reveal(spot);
+}
+
 async function compile() {
   if (!project) return;
+  compiles++;
+  listed = "";
+  live.stop();
+  stopFixes();
   const main = mainSelect.value;
   const asked = engineSelect.value as Engine;
-  // LuaLaTeX crashes in this BusyTeX build; XeLaTeX handles the same fontspec/Unicode documents.
-  const engine: Engine = asked === "lualatex" ? "xelatex" : asked;
-  const stem = main.slice(main.lastIndexOf("/") + 1).replace(/\.tex$/, "");
+  const engine = engineFor();
+  const stem = stemOf(main);
   recompileButton.disabled = true;
   tell({ type: "status", state: "compiling" });
   status(`Compiling ${main} with ${engine === "xelatex" ? "XeLaTeX" : "pdfLaTeX"}…`);
@@ -252,34 +543,41 @@ async function compile() {
   const mine = generation;
 
   // The worker takes the file bytes, so send copies and keep the originals for the next build.
-  const files = project.files.map((f) => ({ path: f.path, contents: (f.contents as Uint8Array).slice() }));
-  const carry = (carried.get(main) ?? []).map((f) => ({ path: f.path, contents: (f.contents as Uint8Array).slice() }));
+  const { files: originals } = project;
+  const texts = new Map(project.texts);
+  const files = copies(originals);
+  const carry = copies(carried.get(main) ?? []);
   let result: CompileResult;
   try {
     result = await run(
       { engine, mode: "full", stem, entry: main, files, dirs: project.dirs, carry },
-      [...files, ...carry].map((f) => f.contents.buffer as ArrayBuffer),
+      buffers([...files, ...carry]),
+      undefined,
+      { files: originals, main, engine, sent: new Map(texts) },
     );
   } catch (e) {
     return fail(`The TeX engine stopped: ${String(e).split("\n")[0]}`);
   }
   if (mine !== generation) return; // closed while it ran
   carried.set(main, result.carry);
+  shownTexts = texts;
 
-  const known = new Set(project.files.map((f) => f.path));
-  const found = localize(parseLog(result.log), result.projectDir, known);
+  took = performance.now() - started;
+  const found = (diagnostics = problemsIn(result, originals, texts));
   const notes: Diagnostic[] = asked === "lualatex" ? [{ severity: "warning", file: null, line: null, message: "LuaLaTeX isn't available in the browser yet, so this was built with XeLaTeX." }] : [];
-  showProblems([...hints(found), ...found, ...notes]);
+  showProblems([...found, ...notes]);
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
   const errors = found.filter((d) => d.severity === "error").length;
-  recompileButton.disabled = false;
+  live.reset(texts, found);
 
   if (result.pdf) {
-    sync = result.synctex ? { bytes: result.synctex, dir: result.projectDir, parsed: null } : null;
-    await showPdf(result.pdf, `${stem}.pdf`);
+    await showPdf(result.pdf, `${stem}.pdf`, () => {
+      sync = result.synctex ? { bytes: result.synctex, dir: result.projectDir, parsed: null, texts } : null;
+    });
     // The counts are next to it, in the problem bar.
     status(`Compiled in ${seconds} s`, errors > 0);
     tell({ type: "status", state: errors ? "error" : "done" });
+    idle();
   } else {
     fail(`No PDF: TeX stopped after ${seconds} s`);
     if (!errors) pagesEl.replaceChildren(Object.assign(document.createElement("pre"), { className: "log", textContent: result.log.slice(-6000) }));
@@ -290,6 +588,9 @@ function showProblems(list: Diagnostic[]) {
   const order = { error: 0, warning: 1, info: 2 };
   const shown = list.filter((d) => d.severity !== "info").sort((a, b) => order[a.severity] - order[b.severity]).slice(0, 200);
   const errors = shown.filter((d) => d.severity === "error").length;
+  const now = JSON.stringify(shown);
+  if (now === listed) return;
+  listed = now;
   const warnings = shown.length - errors;
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   $("drawer-title").textContent = [errors && count(errors, "error"), warnings && count(warnings, "warning")].filter(Boolean).join(", ");
@@ -302,13 +603,14 @@ function showProblems(list: Diagnostic[]) {
       if (d.file && d.line) {
         row.classList.add("link");
         row.title = "Show in the editor";
-        row.onclick = () => tell({ type: "goto", file: d.file, line: d.line });
+        row.onclick = () => goTo(d.file!, d.line!, project?.texts);
       }
       const where = d.file ? `${d.file}${d.line ? `:${d.line}` : ""}` : "";
       row.innerHTML = `<span class="kind"></span> <span class="where"></span><span class="msg"></span>`;
       row.querySelector(".kind")!.textContent = d.severity === "error" ? "Error" : "Warning";
       row.querySelector(".where")!.textContent = where;
       row.querySelector(".msg")!.textContent = d.message;
+      if (d.severity === "error") queueMicrotask(() => void offerFix(d, row, fixHost));
       return row;
     }),
   );
@@ -333,8 +635,15 @@ function start(): Promise<void> {
       if (msg.type === "error" && !p) return reject(msg.message);
       if (!p) return;
       pending.delete(msg.id);
-      if (msg.type === "result") p.resolve(msg.result);
-      else p.reject(msg.message);
+      if (msg.type === "result") return p.resolve(msg.result);
+      p.reject(msg.message);
+      // It crashed, and may be left in any state: the next run gets a new one.
+      if (worker === w && !pending.size) {
+        w.terminate();
+        worker = null;
+        ready = null;
+        kept = null;
+      }
     };
     w.onerror = (e) => reject(e.message || "The TeX engine couldn't start");
   });
@@ -343,13 +652,27 @@ function start(): Promise<void> {
   return ready;
 }
 
-async function run(job: CompileJob, transfer: Transferable[]): Promise<CompileResult> {
+/** `limit` stops a trial run that goes on too long: some mistakes make TeX loop forever. */
+async function run(job: CompileJob, transfer: Transferable[], limit?: number, holds: typeof kept = null): Promise<CompileResult> {
   await start();
+  kept = holds;
   const id = nextId++;
-  return new Promise((resolve, reject) => {
+  let timer = 0;
+  const result = new Promise<CompileResult>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     worker!.postMessage({ type: "compile", id, job }, transfer);
+    if (limit) timer = window.setTimeout(() => {
+      worker?.terminate();
+      worker = null;
+      ready = null;
+      kept = null;
+      const waiting = [...pending.values()];
+      pending.clear();
+      waiting.forEach((p) => p.reject(ENDLESS));
+    }, limit);
   });
+  result.catch(() => (kept = null));
+  return result.finally(() => clearTimeout(timer));
 }
 
 // ---- The PDF -------------------------------------------------------------------
@@ -366,19 +689,29 @@ let zoom: Zoom = "width";
 let scale = 1;
 
 const zoomSelect = $<HTMLSelectElement>("zoom");
+/** Screen pixels per CSS pixel. */
+const density = () => window.devicePixelRatio || 1;
+/** A length moved to whole screen pixels: a drawing that starts or ends between two is smeared over both. */
+const snap = (px: number) => Math.round(px * density()) / density();
 const room = () => [pagesEl.clientWidth - 32, pagesEl.clientHeight - 32] as const;
 
-async function showPdf(bytes: Uint8Array, fileName: string) {
+/** Shows a PDF in place of the last one. `swapped` runs at the moment it takes over. */
+async function showPdf(bytes: Uint8Array, fileName: string, swapped: () => void) {
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   pdfUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
   downloadButton.disabled = false;
   downloadButton.onclick = () => Object.assign(document.createElement("a"), { href: pdfUrl!, download: fileName }).click();
 
-  // Keep the reading position across recompiles.
-  const keepY = pagesEl.scrollHeight ? pagesEl.scrollTop / pagesEl.scrollHeight : 0;
-  const keepX = pagesEl.scrollLeft;
+  const mine = generation;
   const task = pdfjs.getDocument({ data: bytes.slice() });
   const next = await task.promise;
+  const measured = await Promise.all(
+    Array.from({ length: next.numPages }, async (_, i) => {
+      const { width, height } = (await next.getPage(i + 1)).getViewport({ scale: 1 });
+      return { width, height };
+    }),
+  );
+  if (mine !== generation) return void task.destroy(); // closed meanwhile
   const oldTask = docTask;
   docTask = task;
   doc = next;
@@ -386,20 +719,20 @@ async function showPdf(bytes: Uint8Array, fileName: string) {
   pageObserver?.disconnect();
   pageObserver = new IntersectionObserver((seen) => seen.forEach((s) => s.isIntersecting && void draw(Number((s.target as HTMLElement).dataset.page))), { root: pagesEl, rootMargin: "800px 400px" });
 
-  sizes = [];
-  const boxes: HTMLElement[] = [];
-  for (let i = 1; i <= next.numPages; i++) {
-    const vp = (await next.getPage(i)).getViewport({ scale: 1 });
-    sizes.push({ width: vp.width, height: vp.height });
+  sizes = measured;
+  // The pages stay, with their old drawing until the new one is ready: nothing flickers or moves.
+  const boxes = [...pagesEl.querySelectorAll<HTMLElement>(".page")];
+  if (!boxes.length) pagesEl.replaceChildren();
+  boxes.splice(sizes.length).forEach((b) => b.remove());
+  for (let i = boxes.length + 1; i <= sizes.length; i++) {
     const box = document.createElement("div");
     box.className = "page";
     box.dataset.page = String(i);
-    boxes.push(box);
+    pagesEl.append(box);
   }
-  pagesEl.replaceChildren(...boxes);
+  swapped();
   layout();
-  pagesEl.scrollTop = keepY * pagesEl.scrollHeight;
-  pagesEl.scrollLeft = keepX;
+  pagesEl.querySelectorAll(".page").forEach((b) => pageObserver!.observe(b));
   void oldTask?.destroy();
 }
 
@@ -416,9 +749,14 @@ function layout(at?: { x: number; y: number }) {
   const y = at?.y ?? 0;
   const contentX = pagesEl.scrollLeft + x;
   const contentY = pagesEl.scrollTop + y;
+  pagesEl.style.padding = `${snap(16)}px`;
+  pagesEl.style.gap = `${snap(12)}px`;
   pagesEl.querySelectorAll<HTMLElement>(".page").forEach((box, i) => {
-    box.style.width = `${Math.round(sizes[i].width * scale)}px`;
-    box.style.height = `${Math.round(sizes[i].height * scale)}px`;
+    const width = snap(sizes[i].width * scale);
+    box.style.width = `${width}px`;
+    box.style.height = `${snap(sizes[i].height * scale)}px`;
+    // Centred by hand, to land on a whole screen pixel.
+    box.style.marginLeft = `${Math.max(0, snap((pagesEl.clientWidth - width) / 2 - snap(16)))}px`;
   });
   if (before !== scale && before > 0) {
     const ratio = scale / before;
@@ -442,29 +780,44 @@ function redrawSoon() {
   }, 120);
 }
 
+/** The document each page's text layer is of. */
+const layerOf = new WeakMap<HTMLElement, PDFDocumentProxy>();
+
 async function draw(n: number) {
+  const current = doc;
+  try {
+    await drawPage(n);
+  } catch (e) {
+    if (doc === current) throw e; // else a newer PDF took over while it was drawing
+  }
+}
+
+async function drawPage(n: number) {
   const at = scale;
+  const dpr = density();
   if (!doc || drawn.get(n) === at) return;
   drawn.set(n, at);
   const current = doc;
   const box = pagesEl.querySelector<HTMLElement>(`.page[data-page="${n}"]`);
   if (!box) return;
   const page = await current.getPage(n);
-  const viewport = page.getViewport({ scale: at * (window.devicePixelRatio || 1) });
+  const viewport = page.getViewport({ scale: at * dpr });
   const canvas = document.createElement("canvas");
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
+  // Exactly the screen pixels of the page's box, so nothing is stretched.
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
   await page.render({ canvas, viewport }).promise;
-  if (doc === current && scale === at) {
+  if (doc === current && scale === at && density() === dpr) {
     // The text layer is laid out in page units, so one serves every zoom.
     let text = box.querySelector<HTMLElement>(".textLayer");
-    if (!text) {
+    if (!text || layerOf.get(box) !== current) {
+      layerOf.set(box, current);
       text = document.createElement("div");
       text.className = "textLayer";
       const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: page.getViewport({ scale: 1 }) });
       void layer.render().catch(() => {});
     }
-    box.replaceChildren(canvas, text);
+    box.replaceChildren(canvas, text, ...box.querySelectorAll(".spot"));
   }
   else if (drawn.get(n) === at) drawn.delete(n);
 }
@@ -497,6 +850,13 @@ pagesEl.addEventListener(
   { passive: false },
 );
 
+// The compile shortcuts, while the panel has the focus.
+window.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !/^(s|enter)$/i.test(e.key)) return;
+  e.preventDefault();
+  if (project && !e.repeat) recompileSoon();
+});
+
 // Ctrl/⌘ +, − and 0, while the panel has the focus.
 window.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || !sizes.length) return;
@@ -509,28 +869,99 @@ window.addEventListener("keydown", (e) => {
 
 // ---- From the PDF to the source -------------------------------------------------
 
-let sync: { bytes: Uint8Array; dir: string; parsed: Promise<SyncTex> | null } | null = null;
+/** The shown PDF's SyncTeX data, and the .tex files it was made from. */
+let sync: { bytes: Uint8Array; dir: string; parsed: Promise<SyncTex> | null; texts: Map<string, string> } | null = null;
+const parsedSync = (s: NonNullable<typeof sync>) => (s.parsed ??= gunzip(s.bytes).then(parseSyncTex));
+
+/** Show a line in Overleaf's editor, where the file may have changed since: its text says which line it is. */
+function goTo(file: string, line: number, texts?: Map<string, string>) {
+  tell({ type: "goto", file, line, text: texts?.get(file) ?? null });
+}
+
+/** How far below the top of the view the arrows look and show, in PDF points (an inch, as on Overleaf). */
+const BELOW_TOP = 72;
+
+/** The right arrow: the PDF at the editor's cursor. */
+async function showInPdf({ file, text, line }: { file: string | null; text: string; line: number }) {
+  const current = sync;
+  if (!current) return status("There's no PDF to show it in yet.");
+  // The file open in the editor, by its name in the file list, or by its text when that isn't known.
+  const path = file && current.texts.has(file) ? file : [...current.texts].find(([, t]) => t === text)?.[0];
+  if (!path) return status("The file open in the editor isn't part of this PDF.");
+  const parsed = await parsedSync(current);
+  const spot = forward(parsed, current.dir, path, sameLine(text, current.texts.get(path)!, line));
+  if (sync !== current) return;
+  if (!spot || !reveal(spot)) status(`${path} has nothing in this PDF.`);
+}
+
+/** Scroll to a spot of the PDF and mark it for a moment. False when its page isn't there. */
+function reveal(spot: PdfSpot): boolean {
+  const box = pagesEl.querySelector<HTMLElement>(`.page[data-page="${spot.page}"]`);
+  if (!box) return false;
+  const page = box.getBoundingClientRect();
+  const view = pagesEl.getBoundingClientRect();
+  pagesEl.scrollTop += page.top - view.top + (spot.y - BELOW_TOP) * scale;
+  const left = page.left - view.left + spot.x * scale;
+  if (left < 0 || left > view.width - 40) pagesEl.scrollLeft += left - 24;
+  pagesEl.querySelectorAll(".spot").forEach((s) => s.remove());
+  const mark = document.createElement("div");
+  mark.className = "spot";
+  Object.assign(mark.style, { left: `${(spot.x - 3) * scale}px`, top: `${(spot.y - 2) * scale}px`, width: `${(spot.width + 6) * scale}px`, height: `${(spot.height + 4) * scale}px` });
+  mark.onanimationend = () => mark.remove();
+  box.append(mark);
+  return true;
+}
+
+/** The left arrow: the editor at the part of the PDF near the top of the view. */
+async function showInCode() {
+  const view = pagesEl.getBoundingClientRect();
+  // Half a line further down: inside the line the right arrow puts there, not on its edge.
+  const at = view.top + (BELOW_TOP + 6) * scale;
+  // The page there, or the next one when that's between two.
+  const box = [...pagesEl.querySelectorAll<HTMLElement>(".page")].find((b) => b.getBoundingClientRect().bottom > at);
+  if (!box || !sync) return status("There's no PDF to go from yet.");
+  const page = box.getBoundingClientRect();
+  // A third of the way across: in the text, and in the first column when there are two.
+  await openSource(box, page.width / scale / 3, Math.max(0, at - page.top) / scale);
+}
+
+/** Go to the line that made a spot of the PDF. */
+async function openSource(box: HTMLElement, x: number, y: number) {
+  const current = sync;
+  if (!current) return;
+  const spot = inverse(await parsedSync(current), current.dir, Number(box.dataset.page), x, y);
+  if (!spot) return status("No source line for that spot.");
+  if (sync !== current) return;
+  // TeX credits a paragraph's end to the blank line after it: go to the text itself.
+  const lines = current.texts.get(spot.file)?.split("\n") ?? [];
+  let line = spot.line;
+  while (line > 1 && lines[line - 1]?.trim() === "") line--;
+  goTo(spot.file, line, current.texts);
+}
 
 // Double-click a spot in the PDF: Overleaf's editor goes to the line that made it.
 pagesEl.addEventListener("dblclick", async (e) => {
   const box = (e.target as HTMLElement).closest<HTMLElement>(".page");
   if (!box || !sync) return;
   const r = box.getBoundingClientRect();
-  const x = (e.clientX - r.left) / scale;
-  const y = (e.clientY - r.top) / scale;
-  const current = sync;
-  current.parsed ??= gunzip(current.bytes).then(parseSyncTex);
-  const spot = inverse(await current.parsed, current.dir, Number(box.dataset.page), x, y);
-  if (spot && sync === current) tell({ type: "goto", file: spot.file, line: spot.line });
-  else if (!spot) status("No source line for that spot.");
+  await openSource(box, (e.clientX - r.left) / scale, (e.clientY - r.top) / scale);
 });
 
 // Fit modes follow the panel's size.
 let resizeTimer = 0;
 new ResizeObserver(() => {
   clearTimeout(resizeTimer);
-  resizeTimer = window.setTimeout(() => typeof zoom !== "number" && layout(), 150);
+  resizeTimer = window.setTimeout(() => layout(), 150);
 }).observe(pagesEl);
+
+// Browser zoom, or a window moved to another screen: draw again for its pixels.
+let drawnFor = density();
+window.addEventListener("resize", () => {
+  if (density() === drawnFor) return;
+  drawnFor = density();
+  drawn.clear();
+  layout();
+});
 
 // The last zoom chosen, on any project.
 storage?.get("overleaf:zoom").then((r: Record<string, unknown>) => {
@@ -538,6 +969,11 @@ storage?.get("overleaf:zoom").then((r: Record<string, unknown>) => {
   if (z === "width" || z === "page" || typeof z === "number") zoom = z;
 });
 
-// Load the engine while the project downloads.
-void start().catch(() => {});
+// Load the engine while the project downloads. Opened only to improve some text, it isn't needed.
+if (location.hash !== "#writing") void start().catch(() => {});
 tell({ type: "ready" });
+if (!storage) tellLive();
+storage?.get("overleaf:live").then((r: Record<string, unknown>) => {
+  liveBox.checked = r["overleaf:live"] !== false;
+  tellLive();
+});

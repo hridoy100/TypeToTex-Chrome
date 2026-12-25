@@ -1,9 +1,10 @@
 // The "Improve writing" dialog: a model corrects the selected text or the paragraph at the
 // cursor, and each change can be kept or left before it goes into the source.
 import { app } from "../store.svelte";
-import { pickWriter, type Model } from "../ai/models";
+import { pickWriter } from "../ai/models";
 import { ModelRun } from "../ai/run.svelte";
-import { applyEdits, hide, paragraphAt, pieces, reveal, startsSentence, systemFor, tidy, touchesComment, wholeWords, wordEdits, type Edit, type Mode, type Piece } from "./writing";
+import { correct } from "./correct";
+import { applyEdits, paragraphAt, pieces, wholeWords, type Edit, type Mode, type Piece } from "./writing";
 
 class Writing {
   isOpen = $state(false);
@@ -129,25 +130,6 @@ class Writing {
     this.problem = "";
     this.finished = false;
   }
-}
-
-/** One piece corrected, trying once more when the answer broke the rules. If it still does, only what's sure is corrected. */
-async function correct(model: Model, source: string, piece: Piece, mode: Mode, signal: AbortSignal): Promise<{ edits: Edit[]; problem: string }> {
-  const starts = startsSentence(source, piece.from);
-  const asked = hide(source.slice(piece.from, piece.to).replace(/\s+/g, (s) => (s.includes("\n") ? "\n" : " ")));
-  const edits = (text: string) => wordEdits(source, piece, text).filter((e) => !touchesComment(source, e));
-  let refused = "";
-  let again = "";
-  for (const temperature of [0, 0.3]) {
-    const reply = await model.chat({ system: systemFor(mode, asked) + again, user: asked.text, temperature, exact: true, maxTokens: Math.ceil(asked.text.length / 2.2) + 60, signal });
-    if (signal.aborted) return { edits: [], problem: "" };
-    const { text, problem } = reveal(reply, asked, mode, starts);
-    if (text !== null) return { edits: edits(text), problem: "" };
-    refused = problem;
-    again = `\nA first answer was refused because ${problem}. Keep all of that exactly as it is given.`;
-  }
-  const sure = tidy(asked.text, starts).replace(/\[\[(\d+)\]\]/g, (_, n: string) => asked.marks[Number(n) - 1]);
-  return { edits: edits(sure), problem: refused };
 }
 
 export const writing = new Writing();

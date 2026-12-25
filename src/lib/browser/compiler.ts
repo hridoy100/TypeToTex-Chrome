@@ -296,8 +296,11 @@ async function placeErrors(found: Diagnostic[], handles: Array<{ path: string; h
   // TeX notices some mistakes far from where they are: trace them back. Then note figures
   // that screen-reader users would get no description of.
   const notes = figureNotes(sources, mainFile);
-  return [...foldClassWarnings(explainStructure(locate(found, sources), sources), notes, sources), ...notes];
+  return [...foldClassWarnings(traceErrors(found, sources), notes, sources), ...notes];
 }
+
+/** Errors put where the mistake is, from the text of the .tex files. */
+export const traceErrors = (found: Diagnostic[], sources: Record<string, string>) => explainStructure(locate(found, sources), sources);
 
 /**
  * Where a job's .aux/.bbl files are kept between visits. (Not ".typetotex/aux":

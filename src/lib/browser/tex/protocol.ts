@@ -17,7 +17,8 @@ export interface JobFile {
 
 export interface CompileJob {
   engine: Engine;
-  mode: "full" | "fast" | "draft" | "part";
+  /** live: one pass, with the preamble loaded from a snapshot when it can be. */
+  mode: "full" | "fast" | "draft" | "part" | "live";
   /** Job name: output files are <stem>.pdf, <stem>.log, … */
   stem: string;
   /** What TeX is given to read: a file name, or TeX code for draft builds. */
@@ -28,9 +29,13 @@ export interface CompileJob {
   dirs: string[];
   /** .aux/.bbl files from the previous build, for Fast and part builds. */
   carry: JobFile[];
+  /** The project is still there from the last job: `files` are only those that changed. */
+  keep?: boolean;
 }
 
 export interface CompileResult {
+  /** Live builds: references, citations or the contents list moved, so one more run would settle them. */
+  rerun?: boolean;
   exitCode: number;
   pdf: Uint8Array | null;
   synctex: Uint8Array | null;

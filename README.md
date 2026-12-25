@@ -48,11 +48,18 @@ https://github.com/user-attachments/assets/a4347747-8be5-4370-81bf-1353e1db237f
 
 Projects in a supported online LaTeX editor get a **TypeToTeX** button next to **Recompile**. Click it, and TypeToTeX compiles the project on your own computer and shows the PDF in place of the editor's. **There is no compile time limit**, so it can finish large projects that time out online. You keep editing online, with your collaborators, as usual.
 
-- Double-click the PDF to jump to the source, and click an error to go to its line.
+- **Live preview.** The PDF follows your typing, usually within half a second in a short paper. A half-typed command is left out until you finish it, and an error is only reported once you stop typing. Untick **Live** in the panel to turn it off.
+- Press ⌘S (Ctrl+S on Windows and Linux) for a full compile while TypeToTeX's PDF is shown.
+- The two arrows between the panes jump from the cursor to its place in the PDF, and back. Double-click the PDF to jump to the source, and click an error to go to its line.
 - The project is fetched with your own sign-in and compiled on your computer. Nothing is sent anywhere else.
 - The main file and engine are picked for you; change either in the panel, and it's remembered.
 
 TypeToTeX is an independent project, not made by or affiliated with any online LaTeX editor. Using it with an online editor is subject to that editor's terms.
+
+While its PDF is shown, the TypeToTeX button is blue. There's help with the text too:
+
+- **Improve writing.** Select some text, or put the cursor in a paragraph, and click the pencil beside the button or in the small menu next to the selection (Alt+Shift+G). The suggestions open below the PDF. Choose which changes to keep; Undo in the editor takes them back.
+- **AI Fix.** Click it next to an error in TypeToTeX's list. Apply makes the change in the editor and compiles again.
 
 ## Screenshots
 

@@ -35,7 +35,7 @@ label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .problem .where { color: var(--muted); margin-right: 6px; }
 .problem.error .kind { color: var(--err); }
 .problem.warning .kind { color: var(--warn); }
-.pages { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: safe center; gap: 12px; }
+.pages { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .page { flex: none; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); position: relative; }
 .page canvas { display: block; width: 100%; height: 100%; }
 .empty { color: var(--muted); text-align: center; margin-top: 20vh; padding: 0 24px; }
@@ -57,6 +57,7 @@ body.in-toolbar .brand { display: none; }
 body.in-toolbar .bar select, body.in-toolbar .bar button:not(.primary) { border-color: color-mix(in srgb, currentColor 35%, transparent); }
 body.in-toolbar .pages { background: var(--bg); }
 body.dark-toolbar .bar { color-scheme: dark; }
+body.in-toolbar .bar label { color: inherit; }
 /* Too narrow for one row: zoom and Close stay beside Overleaf's buttons, the rest goes below. */
 .break { display: none; }
 body.two-rows .bar { height: auto; flex-wrap: wrap; row-gap: 0; padding-bottom: 6px; }
@@ -79,3 +80,51 @@ body.two-rows .bar #main { margin-left: 8px; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
 .problem.link { cursor: pointer; }
 .problem.link:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+body:not(.has-project) :is(#main, #engine, #live-label) { display: none; }
+/* Improve writing opens below the PDF, in place of the problems; AI Fix opens under its error. */
+[hidden] { display: none !important; }
+.writing { order: 1; flex: none; max-height: 48%; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; background: var(--bar); border-top: 3px solid #1d4ed8; box-shadow: 0 -4px 12px rgb(0 0 0 / 0.15); }
+.writing:not([hidden]) ~ .drawer { display: none; }
+/* Over the bottom of Overleaf's own PDF, there's nothing else in the panel. */
+body.sheet :is(.bar, .pages, .drawer) { display: none; }
+body.sheet .writing { flex: 1; min-height: 0; max-height: none; }
+.writing header, .writing footer, .actions, .busy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.writing h2 { flex: 1; margin: 0; font-size: 15px; }
+.writing .modes { display: flex; gap: 6px; flex-wrap: wrap; }
+.writing .modes [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.writing .text { flex: 0 1 auto; min-height: 60px; overflow: auto; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.75 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); border-radius: 8px; }
+.writing .gate:empty { display: none; }
+.writing p, .fix-panel p { margin: 0; }
+.writing .note, .status-line, .by { color: var(--muted); }
+.status-line { flex: 1; }
+.gate, .fix-panel { display: flex; flex-direction: column; gap: 8px; }
+.bad { color: var(--err); }
+.change { display: inline; padding: 0 1px; border: 0; border-radius: 3px; font: inherit; text-align: left; white-space: pre-wrap; user-select: text; }
+.change:hover { outline: 1px solid var(--accent); }
+:root { --ok: #15803d; }
+@media (prefers-color-scheme: dark) { :root { --ok: #4ade80; } button.primary { background: #b91c1c; border-color: #b91c1c; } }
+.change del { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+.change ins { color: var(--ok); background: color-mix(in srgb, #16a34a 14%, transparent); text-decoration: none; }
+.change.off del { color: inherit; background: none; text-decoration: none; }
+.change.off ins { opacity: 0.55; background: none; text-decoration: line-through; }
+.busy button { margin-left: auto; }
+.spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.progress { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.progress div { height: 100%; width: 0; background: var(--accent); }
+button.fix { margin-left: 8px; padding: 0 8px; font: 600 12px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--accent); border-color: currentColor; }
+.fix-panel { margin: 4px 10px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.verdict { font-weight: 600; }
+.verdict.fixed { color: var(--ok); }
+.verdict.partial { color: var(--warn); }
+.verdict.failed { color: var(--err); }
+.diff { font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 220px; }
+.diff > div { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff .where-line { color: var(--muted); background: var(--bg); }
+.diff .n { display: inline-block; min-width: 5ch; margin-right: 8px; color: var(--muted); text-align: right; user-select: none; }
+.diff .del { background: color-mix(in srgb, var(--err) 12%, transparent); }
+.diff .add { background: color-mix(in srgb, #16a34a 14%, transparent); }
+.by { margin-left: auto; font-size: 11.5px; }
+/* Where the editor's cursor is, for a moment. */
+.spot { position: absolute; z-index: 2; pointer-events: none; border-radius: 4px; background: color-mix(in srgb, #1d4ed8 20%, transparent); outline: 2px solid #1d4ed8; animation: spot 1.8s ease-out forwards; }
+@keyframes spot { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
