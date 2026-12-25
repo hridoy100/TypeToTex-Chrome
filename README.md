@@ -1,4 +1,4 @@
-![Compile timed out? Finish it here. An online LaTeX editor stops compiling before the PDF is ready; a click on Compile with TypeToTeX runs TeX on your own computer, without the time limit, and the PDF appears beside the source. Then TypeToTeX's own editor: Tab finishes a word and a sentence, and a question about a chart gets an example answer with a warning to check it](docs/typetotex.gif)
+![See your PDF as you type. In an online LaTeX project, a sentence is typed and the PDF beside it follows. While a bold command is half typed the PDF waits; when it is finished, the bold words appear. A click on the arrow between the panes marks the same line in the PDF](docs/web-extension-red.svg)
 
 <p align="center">
   <a href="https://github.com/hridoy100/TypeToTex-Web-Extension/releases/latest/download/TypeToTeX-Extension.zip"><img src="docs/download/extension.svg" alt="Download TypeToTeX for Browser (extension)" width="420"></a>
@@ -12,15 +12,32 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-PolyForm%20Noncommercial-0369A1?style=for-the-badge" alt="PolyForm Noncommercial license"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/hridoy100/TypeToTex-Web-Extension"><img src="https://img.shields.io/github/stars/hridoy100/TypeToTex-Web-Extension?style=for-the-badge&logo=github&color=CA8A04&label=Star%20on%20GitHub" alt="Star TypeToTeX on GitHub"></a><br>
+  <b>Did TypeToTeX save you a wait?</b> Give it a ⭐ at the top of this page. It's free, takes a second, and helps other LaTeX writers find it.
+</p>
+
 # TypeToTeX for Browser
 
 **Write LaTeX in a browser tab and see the PDF beside it.** TeX runs inside the browser (TeX Live compiled to WebAssembly), so there is nothing else to install, nothing is uploaded, and it works offline.
 
 This is the browser-extension edition of [TypeToTeX](https://github.com/hridoy100/TypeToTeX): the same editor, with the desktop app's backend rebuilt for the browser.
 
+## Live preview: see your PDF as you type
+
+Open your project in a supported online LaTeX editor, click the **TypeToTeX** button next to **Recompile**, and keep typing. The PDF follows, with nothing more to press.
+
+- **Fast.** In our tests, new words showed up in a short paper 0.2 to 0.8 seconds after the last key. Long papers and XeLaTeX take longer.
+- **Calm about errors.** A half-typed `\textbf{` doesn't break anything: the PDF leaves out the unfinished change and still shows your other edits. An error is listed only once you stop typing.
+- **Always in the right place.** The PDF moves to where you're typing, and the two arrows between the panes jump from code to PDF and back.
+- **Up to date.** New citations and section headings appear without a full compile.
+- **On your own computer.** There's no compile time limit, and your text isn't uploaded to be compiled.
+
+[More about online projects](#in-online-latex-editors-compile-in-your-browser)
+
 ## See it in action
 
-Both videos start muted, so turn the sound on.
+Both videos start muted, so turn the sound on. They were made before live preview.
 
 **Compile timed out? Finish it on your own computer** (1 min 5 s). When an online LaTeX editor stops before the PDF is ready, click **Compile with TypeToTeX**: your computer compiles the project, without the time limit, and the PDF opens beside the source. [How it works](#in-online-latex-editors-compile-in-your-browser)
 
@@ -46,9 +63,11 @@ https://github.com/user-attachments/assets/a4347747-8be5-4370-81bf-1353e1db237f
 
 ## In online LaTeX editors: compile in your browser
 
+![Compile timed out? Finish it here. An online LaTeX editor stops compiling before the PDF is ready; a click on Compile with TypeToTeX runs TeX on your own computer, without the time limit, and the PDF appears beside the source. Then TypeToTeX's own editor: Tab finishes a word and a sentence, and a question about a chart gets an example answer with a warning to check it](docs/typetotex.gif)
+
 Projects in a supported online LaTeX editor get a **TypeToTeX** button next to **Recompile**. Click it, and TypeToTeX compiles the project on your own computer and shows the PDF in place of the editor's. **There is no compile time limit**, so it can finish large projects that time out online. You keep editing online, with your collaborators, as usual.
 
-- **Live preview.** The PDF follows your typing, usually within half a second in a short paper. A half-typed command is left out until you finish it, and an error is only reported once you stop typing. Untick **Live** in the panel to turn it off.
+- **[Live preview](#live-preview-see-your-pdf-as-you-type)** follows your typing in `.tex` files. After changing a `.bib` file or a package, press ⌘S. Untick **Live** in the panel to turn it off.
 - Press ⌘S (Ctrl+S on Windows and Linux) for a full compile while TypeToTeX's PDF is shown.
 - The two arrows between the panes jump from the cursor to its place in the PDF, and back. Double-click the PDF to jump to the source, and click an error to go to its line.
 - The project is fetched with your own sign-in and compiled on your computer. Nothing is sent anywhere else.

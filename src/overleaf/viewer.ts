@@ -89,7 +89,8 @@ function fitRow() {
   document.body.classList.remove("two-rows");
   if (document.body.classList.contains("in-toolbar") && bar.scrollWidth > bar.clientWidth + 1) document.body.classList.add("two-rows");
 }
-new ResizeObserver(() => fitRow()).observe(document.body);
+const fitting = new ResizeObserver(() => fitRow());
+fitting.observe(document.body);
 
 // ---- Changing Overleaf's editor ----------------------------------------------
 
@@ -238,6 +239,9 @@ document.body.innerHTML = `
     </button>
     <div id="problems" class="problems"></div>
   </section>`;
+
+// Some controls appear only once the project is here, and the file name sets how wide its menu is.
+for (const control of document.querySelector(".bar")!.children) fitting.observe(control);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const mainSelect = $<HTMLSelectElement>("main");
