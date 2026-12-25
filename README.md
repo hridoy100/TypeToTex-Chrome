@@ -41,7 +41,8 @@ Both videos start muted, so turn the sound on. They were made before live previe
 
 **Compile timed out? Finish it on your own computer** (1 min 5 s). When an online LaTeX editor stops before the PDF is ready, click **Compile with TypeToTeX**: your computer compiles the project, without the time limit, and the PDF opens beside the source. [How it works](#in-online-latex-editors-compile-in-your-browser)
 
-https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695
+<!-- https://github.com/user-attachments/assets/c5433503-3f43-4215-b500-3b6fa59b5695 -->
+https://github.com/user-attachments/assets/1e1ec8a8-c2e5-478c-bfc8-8e118fc85f76
 
 **Ask the chart** (2 min 19 s, with captions). A blind researcher checks a co-author's claim about a chart before their paper goes out. Then: figure descriptions, autocomplete, AI Fix, tables from pictures, and tidier writing.
 
